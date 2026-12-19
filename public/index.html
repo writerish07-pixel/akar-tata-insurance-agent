@@ -14,45 +14,46 @@
       <aside class="sidebar">
         <div class="brand">
           <p class="eyebrow">Akar Tata · PCBU</p>
-          <h1>Service desk</h1>
-          <p class="brand-sub">Workshop reminders</p>
+          <h1 id="brand-title">Service desk</h1>
+          <p class="brand-sub" id="brand-sub">Workshop reminders</p>
         </div>
-        <nav class="nav" aria-label="Service desk screens">
-          <a href="#admin" data-screen="admin" class="nav-link active">My dashboard</a>
-          <a href="#crm" data-screen="crm" class="nav-link">CRM WhatsApp inbox</a>
+        <nav class="nav hidden" id="admin-nav" aria-label="Admin screens">
+          <a href="#admin" data-screen="admin" class="nav-link active">Dashboard</a>
           <a href="#customer" data-screen="customer" class="nav-link">Customer message</a>
-          <a href="#users" data-screen="users" class="nav-link hidden" id="users-nav">Users</a>
+          <a href="#settings" data-screen="settings" class="nav-link">Settings</a>
+          <a href="#users" data-screen="users" class="nav-link">Users</a>
+        </nav>
+        <nav class="nav hidden" id="crm-nav" aria-label="CRM screens">
+          <a href="#crm" data-screen="crm" class="nav-link active">CRM dashboard</a>
+          <a href="#inbox" data-screen="inbox" class="nav-link">WhatsApp inbox</a>
         </nav>
         <div class="sidebar-foot">
           <p id="signed-in-as">Signed in</p>
           <button type="button" class="btn ghost small" id="logout">Sign out</button>
-          <p>Connections</p>
-          <span class="pill warn" id="insights-pill">Insights · checking</span>
-          <span class="pill ok" id="whatsapp-pill">WhatsApp · checking</span>
+          <div id="admin-connections" class="hidden">
+            <p>Connections</p>
+            <span class="pill warn" id="insights-pill">Insights · checking</span>
+            <span class="pill ok" id="whatsapp-pill">WhatsApp · checking</span>
+          </div>
+          <div id="crm-connections" class="hidden">
+            <p>WhatsApp</p>
+            <span class="pill ok" id="crm-whatsapp-pill">WhatsApp · checking</span>
+          </div>
         </div>
       </aside>
 
       <main>
-        <section id="screen-admin" class="screen active" aria-labelledby="admin-title">
+        <section id="screen-admin" class="screen" aria-labelledby="admin-title">
           <header class="page-head">
             <div>
-              <p class="eyebrow" id="admin-eyebrow">Dashboard</p>
+              <p class="eyebrow" id="admin-eyebrow">Admin</p>
               <h2 id="admin-title">Due customers and campaigns</h2>
               <p class="lede" id="admin-lede">
-                Due list from the local database. With a saved Tata JWT, Sync customers fills Next Service Date Between on the Insights Next Service Type Report.
+                Send reminders and run campaigns from this list. Connections, uploads, and workshop setup live in Settings.
               </p>
             </div>
             <div class="head-actions">
               <button type="button" class="btn secondary" data-goto="customer">Preview customer message</button>
-              <label class="admin-only hidden" id="insights-from-field">
-                From date
-                <input id="insights-from" type="date" />
-              </label>
-              <label class="admin-only hidden" id="insights-to-field">
-                To date
-                <input id="insights-to" type="date" />
-              </label>
-              <button type="button" class="btn" id="sync-insights">Sync customers</button>
             </div>
           </header>
 
@@ -60,14 +61,7 @@
             <article class="stat"><p>Due soon</p><strong id="stat-due">0</strong><span>Service window</span></article>
             <article class="stat"><p>Overdue</p><strong id="stat-overdue">0</strong><span>Service leak</span></article>
             <article class="stat"><p>Campaigns sent</p><strong id="stat-campaigns">0</strong><span>WhatsApp</span></article>
-            <article class="stat"><p>Unread replies</p><strong id="stat-unread">0</strong><span>CRM inbox</span></article>
-          </div>
-
-          <div class="stats booking-stats">
             <article class="stat"><p>Booked</p><strong id="stat-booked">0</strong><span>Slots held</span></article>
-            <article class="stat"><p>Confirmed</p><strong id="stat-confirmed">0</strong><span>Staff confirmed</span></article>
-            <article class="stat"><p>Waiting</p><strong id="stat-waiting">0</strong><span>Arrival</span></article>
-            <article class="stat"><p>Arrived</p><strong id="stat-arrived">0</strong><span id="stat-not-arrived">0 not arrived</span></article>
           </div>
 
           <div class="admin-grid">
@@ -98,86 +92,173 @@
               </div>
             </section>
 
-            <div class="stack">
-              <section class="panel" aria-labelledby="campaign-heading">
-                <div class="panel-head">
-                  <h3 id="campaign-heading">Reminder campaigns</h3>
-                  <button type="button" class="btn ghost small" id="new-campaign">New campaign</button>
-                </div>
-                <ul class="campaigns" id="campaign-list"></ul>
-              </section>
-
-              <section class="panel" aria-labelledby="settings-heading">
-                <div class="panel-head">
-                  <h3 id="settings-heading">Connection and settings</h3>
-                </div>
-                <form class="settings" id="settings-form">
-                  <label>Dealership <input name="dealership" /></label>
-                  <label>WhatsApp display name <input name="whatsappName" /></label>
-                  <label>Reminder window (days) <input name="reminderWindowDays" type="number" min="1" /></label>
-                  <label>Service interval (days) <input name="serviceIntervalDays" type="number" min="30" /></label>
-                  <label>Public booking base URL <input name="publicBaseUrl" /></label>
-                  <label class="span-2">Tata Insights <input id="insights-status" readonly /></label>
-                  <label class="admin-only hidden" id="tata-jwt-field">
-                    Tata Insights JWT
-                    <input
-                      name="insightsToken"
-                      type="password"
-                      autocomplete="off"
-                      placeholder="Paste the Tata JWT. The saved token is not shown again."
-                    />
-                  </label>
-                  <label class="admin-only hidden" id="settings-from-field">
-                    Next Service Date from
-                    <input name="fromDate" type="date" />
-                  </label>
-                  <label class="admin-only hidden" id="settings-to-field">
-                    Next Service Date to
-                    <input name="toDate" type="date" />
-                  </label>
-                </form>
-                <div class="settings-actions">
-                  <button type="submit" form="settings-form" class="btn small">Save settings</button>
-                  <button type="button" class="btn ghost small" id="load-sample">Load sample data</button>
-                  <label class="file-btn">Upload CSV or Excel <input id="csv-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
-                </div>
-                <p class="hint" id="settings-hint">
-                  Upload a CSV or Excel file with the same customer columns. WhatsApp tokens stay in server environment variables.
-                </p>
-              </section>
-
-              <section class="panel admin-only hidden" id="upload-keys-panel" aria-labelledby="upload-keys-heading">
-                <div class="panel-head">
-                  <h3 id="upload-keys-heading">Office PC connector</h3>
-                </div>
-                <p class="hint">
-                  Create an upload key for the office PC that can already open Insights. The key is shown once. Paste it into the connector. Tata login stays on that PC.
-                </p>
-                <form class="settings" id="upload-key-form">
-                  <label class="span-2">Key label <input name="label" maxlength="80" placeholder="Office PC" /></label>
-                </form>
-                <div class="settings-actions">
-                  <button type="submit" form="upload-key-form" class="btn small" id="create-upload-key">Create upload key</button>
-                </div>
-                <div class="new-key hidden" id="new-upload-key-box">
-                  <p class="hint">Copy this key now. It will not be shown again.</p>
-                  <input id="new-upload-key" readonly />
-                  <div class="settings-actions">
-                    <button type="button" class="btn ghost small" id="copy-upload-key">Copy key</button>
-                  </div>
-                </div>
-                <ul class="key-list" id="upload-key-list"></ul>
-              </section>
-            </div>
+            <section class="panel" aria-labelledby="campaign-heading">
+              <div class="panel-head">
+                <h3 id="campaign-heading">Reminder campaigns</h3>
+                <button type="button" class="btn ghost small" id="new-campaign">New campaign</button>
+              </div>
+              <ul class="campaigns" id="campaign-list"></ul>
+            </section>
           </div>
+        </section>
+
+        <section id="screen-settings" class="screen" aria-labelledby="settings-title">
+          <header class="page-head compact">
+            <div>
+              <p class="eyebrow">Admin</p>
+              <h2 id="settings-title">Settings</h2>
+              <p class="lede">Workshop details, connections, uploads, and the office PC connector.</p>
+            </div>
+          </header>
+
+          <div class="settings-tabs" role="tablist" aria-label="Settings tabs">
+            <button type="button" class="chip active" data-settings-tab="workshop">Workshop</button>
+            <button type="button" class="chip" data-settings-tab="connections">Connections</button>
+            <button type="button" class="chip" data-settings-tab="uploads">Uploads</button>
+            <button type="button" class="chip" data-settings-tab="office">Office PC</button>
+          </div>
+
+          <form class="settings-form-shell" id="settings-form">
+            <section class="panel settings-panel" data-settings-panel="workshop" aria-labelledby="workshop-heading">
+              <div class="panel-head">
+                <h3 id="workshop-heading">Workshop</h3>
+              </div>
+              <div class="settings">
+                <label>Dealership <input name="dealership" /></label>
+                <label>WhatsApp display name <input name="whatsappName" /></label>
+                <label>Reminder window (days) <input name="reminderWindowDays" type="number" min="1" /></label>
+                <label>Service interval (days) <input name="serviceIntervalDays" type="number" min="30" /></label>
+                <label class="span-2">Public booking base URL <input name="publicBaseUrl" /></label>
+              </div>
+              <div class="settings-actions">
+                <button type="submit" class="btn small">Save workshop settings</button>
+              </div>
+            </section>
+
+            <section class="panel settings-panel hidden" data-settings-panel="connections" aria-labelledby="connections-heading">
+              <div class="panel-head">
+                <h3 id="connections-heading">Connections</h3>
+              </div>
+              <div class="settings">
+                <label class="span-2">Tata Insights <input id="insights-status" readonly /></label>
+                <label class="span-2">WhatsApp <input id="whatsapp-status" readonly /></label>
+                <label class="span-2" id="tata-jwt-field">
+                  Tata Insights JWT
+                  <input
+                    name="insightsToken"
+                    type="password"
+                    autocomplete="off"
+                    placeholder="Paste the Tata JWT. The saved token is not shown again."
+                  />
+                </label>
+                <label id="settings-from-field">
+                  Next Service Date from
+                  <input name="fromDate" type="date" id="insights-from" />
+                </label>
+                <label id="settings-to-field">
+                  Next Service Date to
+                  <input name="toDate" type="date" id="insights-to" />
+                </label>
+              </div>
+              <div class="settings-actions">
+                <button type="submit" class="btn small">Save connection settings</button>
+                <button type="button" class="btn secondary small" id="sync-insights">Sync customers</button>
+              </div>
+              <p class="hint" id="settings-hint">
+                Set From date and To date, then Sync customers. If the host cannot reach Insights, use Uploads or the Office PC tab.
+              </p>
+            </section>
+          </form>
+
+          <section class="panel settings-panel hidden" data-settings-panel="uploads" aria-labelledby="uploads-heading">
+            <div class="panel-head">
+              <h3 id="uploads-heading">Uploads</h3>
+            </div>
+            <p class="hint">Upload a CSV or Excel file with the same customer columns, or load the sample file.</p>
+            <div class="settings-actions">
+              <button type="button" class="btn ghost small" id="load-sample">Load sample data</button>
+              <label class="file-btn">Upload CSV or Excel <input id="csv-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
+            </div>
+          </section>
+
+          <section class="panel settings-panel hidden" id="upload-keys-panel" data-settings-panel="office" aria-labelledby="upload-keys-heading">
+            <div class="panel-head">
+              <h3 id="upload-keys-heading">Office PC connector</h3>
+            </div>
+            <p class="hint">
+              Create an upload key for the office PC that can already open Insights. The key is shown once. Paste it into the connector. Tata login stays on that PC.
+            </p>
+            <form class="settings" id="upload-key-form">
+              <label class="span-2">Key label <input name="label" maxlength="80" placeholder="Office PC" /></label>
+            </form>
+            <div class="settings-actions">
+              <button type="submit" form="upload-key-form" class="btn small" id="create-upload-key">Create upload key</button>
+            </div>
+            <div class="new-key hidden" id="new-upload-key-box">
+              <p class="hint">Copy this key now. It will not be shown again.</p>
+              <input id="new-upload-key" readonly />
+              <div class="settings-actions">
+                <button type="button" class="btn ghost small" id="copy-upload-key">Copy key</button>
+              </div>
+            </div>
+            <ul class="key-list" id="upload-key-list"></ul>
+          </section>
         </section>
 
         <section id="screen-crm" class="screen" aria-labelledby="crm-title">
           <header class="page-head compact">
             <div>
               <p class="eyebrow">CRM</p>
-              <h2 id="crm-title">WhatsApp inbox</h2>
-              <p class="lede">Outbound reminders, booking requests, and staff confirmation.</p>
+              <h2 id="crm-title">Booking board</h2>
+              <p class="lede">Confirm customer slots and mark arrival. Replies stay in the WhatsApp inbox.</p>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="btn secondary" data-goto="inbox">Open inbox</button>
+            </div>
+          </header>
+
+          <div class="stats booking-stats">
+            <article class="stat"><p>Unread replies</p><strong id="crm-stat-unread">0</strong><span>Inbox</span></article>
+            <article class="stat"><p>Booked</p><strong id="crm-stat-booked">0</strong><span>Slots held</span></article>
+            <article class="stat"><p>Confirmed</p><strong id="crm-stat-confirmed">0</strong><span>Staff confirmed</span></article>
+            <article class="stat"><p>Waiting</p><strong id="crm-stat-waiting">0</strong><span>Arrival</span></article>
+            <article class="stat"><p>Arrived</p><strong id="crm-stat-arrived">0</strong><span id="crm-stat-not-arrived">0 not arrived</span></article>
+          </div>
+
+          <section class="panel" aria-labelledby="booking-heading">
+            <div class="panel-head">
+              <h3 id="booking-heading">Booked customers</h3>
+              <div class="chips" role="tablist" aria-label="Booking filters">
+                <button type="button" class="chip active" data-crm-filter="all">All</button>
+                <button type="button" class="chip" data-crm-filter="booked">Booked</button>
+                <button type="button" class="chip" data-crm-filter="confirmed">Confirmed</button>
+                <button type="button" class="chip" data-crm-filter="waiting">Waiting</button>
+                <button type="button" class="chip" data-crm-filter="arrived">Arrived</button>
+              </div>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th>Vehicle</th>
+                    <th>Slot</th>
+                    <th>Status</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="crm-booking-body"></tbody>
+              </table>
+            </div>
+          </section>
+        </section>
+
+        <section id="screen-inbox" class="screen" aria-labelledby="inbox-title">
+          <header class="page-head compact">
+            <div>
+              <p class="eyebrow">CRM</p>
+              <h2 id="inbox-title">WhatsApp inbox</h2>
+              <p class="lede">Customer replies, booking confirmation, and arrival.</p>
             </div>
           </header>
 
@@ -195,7 +276,7 @@
             </aside>
 
             <section class="thread-pane" aria-live="polite">
-              <header class="thread-head" id="thread-head"><h3>No conversation yet</h3><p>Send a reminder to start a thread.</p></header>
+              <header class="thread-head" id="thread-head"><h3>No conversation yet</h3><p>A reminder or customer booking starts a thread.</p></header>
               <div class="booking-bar hidden" id="booking-bar"></div>
               <div class="messages" id="messages"></div>
               <form class="composer" id="composer">
@@ -223,7 +304,7 @@
           <div class="customer-layout">
             <section class="panel copy-panel">
               <h3>Template</h3>
-              <p>The Booking button opens a real booking page for this customer. Confirmed slots are stored in the database.</p>
+              <p>The Booking button opens a real booking page for this customer. Booked slots stay unconfirmed until CRM staff confirm them.</p>
               <dl class="meta" id="preview-meta"></dl>
               <div class="inline-actions">
                 <button type="button" class="btn" id="send-preview">Send this reminder</button>
@@ -258,7 +339,7 @@
             <div>
               <p class="eyebrow">Admin</p>
               <h2 id="users-title">User accounts</h2>
-              <p class="lede">Create a user id and password. Each user gets a separate dashboard and customer list.</p>
+              <p class="lede">Create a staff user id and password. Staff sign in to the CRM dashboard for inbox, booking confirmation, arrival, and replies.</p>
             </div>
           </header>
           <div class="admin-grid">
@@ -291,7 +372,7 @@
               <div class="settings-actions">
                 <button type="submit" form="create-user-form" class="btn small">Create user</button>
               </div>
-              <p class="hint">Admin accounts are created from server environment variables. Staff users are created here.</p>
+              <p class="hint">Admin accounts are created from server environment variables. Staff users are created here and cannot open Settings.</p>
             </section>
           </div>
         </section>

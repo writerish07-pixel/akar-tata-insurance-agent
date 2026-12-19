@@ -1,6 +1,8 @@
 const state = {
   filter: "all",
+  crmFilter: "all",
   dashboard: null,
+  crm: null,
   user: null,
   threads: [],
   threadFilter: "all",
@@ -9,9 +11,14 @@ const state = {
   includeBooking: false,
   previewCustomerId: null,
   whatsappMode: "local",
+  settingsTab: "workshop",
 };
 
 const toastEl = document.getElementById("toast");
+
+function isAdmin() {
+  return Boolean(state.user && state.user.role === "admin");
+}
 
 function showToast(text) {
   toastEl.textContent = text;
@@ -35,9 +42,10 @@ function defaultToDate() {
 }
 
 function currentDateRange() {
-  const fromDate = document.getElementById("insights-from").value || document.getElementById("settings-form").fromDate?.value || "";
-  const toDate = document.getElementById("insights-to").value || document.getElementById("settings-form").toDate?.value || "";
-  return { fromDate, toDate };
+  return {
+    fromDate: document.getElementById("insights-from").value || "",
+    toDate: document.getElementById("insights-to").value || "",
+  };
 }
 
 function fillDateInputs(fromDate, toDate) {
@@ -45,11 +53,8 @@ function fillDateInputs(fromDate, toDate) {
   const to = isoDate(toDate) || defaultToDate();
   const headerFrom = document.getElementById("insights-from");
   const headerTo = document.getElementById("insights-to");
-  const form = document.getElementById("settings-form");
   if (headerFrom && !headerFrom.value) headerFrom.value = from;
   if (headerTo && !headerTo.value) headerTo.value = to;
-  if (form.fromDate && !form.fromDate.value) form.fromDate.value = headerFrom.value || from;
-  if (form.toDate && !form.toDate.value) form.toDate.value = headerTo.value || to;
 }
 
 function authHeaders(extra = {}) {
@@ -73,23 +78,55 @@ async function api(path, options = {}) {
   return data;
 }
 
+function homeScreen() {
+  return isAdmin() ? "admin" : "crm";
+}
+
+function allowedScreens() {
+  return isAdmin() ? ["admin", "customer", "settings", "users"] : ["crm", "inbox"];
+}
+
 function currentScreen() {
-  const hash = (location.hash || "#admin").slice(1);
-  const allowed = state.user && state.user.role === "admin" ? ["admin", "crm", "customer", "users"] : ["admin", "crm", "customer"];
-  return allowed.includes(hash) ? hash : "admin";
+  const hash = (location.hash || `#${homeScreen()}`).slice(1);
+  return allowedScreens().includes(hash) ? hash : homeScreen();
+}
+
+function applyRoleChrome() {
+  document.getElementById("admin-nav").classList.toggle("hidden", !isAdmin());
+  document.getElementById("crm-nav").classList.toggle("hidden", isAdmin());
+  document.getElementById("admin-connections").classList.toggle("hidden", !isAdmin());
+  document.getElementById("crm-connections").classList.toggle("hidden", isAdmin());
+  document.getElementById("brand-title").textContent = isAdmin() ? "Admin" : "CRM";
+  document.getElementById("brand-sub").textContent = isAdmin() ? "Reminders and setup" : "Inbox and bookings";
+}
+
+function showSettingsTab(tab) {
+  state.settingsTab = tab;
+  document.querySelectorAll("[data-settings-tab]").forEach((chip) => {
+    chip.classList.toggle("active", chip.dataset.settingsTab === tab);
+  });
+  document.querySelectorAll("[data-settings-panel]").forEach((panel) => {
+    panel.classList.toggle("hidden", panel.dataset.settingsPanel !== tab);
+  });
 }
 
 function renderScreen() {
   const screen = currentScreen();
+  if ((location.hash || "").slice(1) !== screen) {
+    location.hash = `#${screen}`;
+    return;
+  }
   document.querySelectorAll(".screen").forEach((el) => {
     el.classList.toggle("active", el.id === `screen-${screen}`);
   });
   document.querySelectorAll(".nav-link").forEach((el) => {
     el.classList.toggle("active", el.dataset.screen === screen);
   });
-  if (screen === "crm") loadThreads();
+  if (screen === "inbox") loadThreads();
+  if (screen === "crm") loadCrm();
   if (screen === "customer") loadPreview();
   if (screen === "users") loadUsers();
+  if (screen === "settings") showSettingsTab(state.settingsTab);
 }
 
 function escapeHtml(value) {
@@ -123,14 +160,31 @@ function arrivalButtons(customerId, arrival) {
     .join("");
 }
 
-function bookingCell(row) {
+function adminBookingCell(row) {
   if (!row.booking) return escapeHtml(row.lastReminder);
   const bookingLabel = row.booking.status === "confirmed" ? "Confirmed" : "Booked";
   return `<div class="booking-cell">
     <span>${escapeHtml(bookingLabel)} ${escapeHtml(row.booking.date)} ${escapeHtml(row.booking.time)}</span>
-    <span class="tag ${escapeHtml(row.booking.arrival)}">${escapeHtml(arrivalLabel(row.booking.arrival))}</span>
-    <div class="arrival-row">${arrivalButtons(row.id, row.booking.arrival)}</div>
+    <span class="tag ${escapeHtml(row.booking.status === "confirmed" ? "confirmed" : "booked")}">${escapeHtml(bookingLabel)}</span>
   </div>`;
+}
+
+function crmBookingActions(row) {
+  const booking = row.booking;
+  return `<div class="booking-cell">
+    ${booking.status === "booked" ? `<button type="button" class="btn small" data-confirm-booking="${row.id}">Confirm booking</button>` : ""}
+    <div class="arrival-row">${arrivalButtons(row.id, booking.arrival)}</div>
+    <button type="button" class="btn ghost small" data-open-inbox="${row.id}">Open chat</button>
+  </div>`;
+}
+
+function visibleCrmBookings() {
+  const rows = (state.crm && state.crm.bookings) || [];
+  if (state.crmFilter === "all") return rows;
+  if (state.crmFilter === "waiting" || state.crmFilter === "arrived") {
+    return rows.filter((row) => row.booking && row.booking.arrival === state.crmFilter);
+  }
+  return rows.filter((row) => row.booking && row.booking.status === state.crmFilter);
 }
 
 async function loadDashboard() {
@@ -138,18 +192,12 @@ async function loadDashboard() {
   state.dashboard = data;
   state.user = data.user;
   state.whatsappMode = data.connections.whatsapp.mode;
+  applyRoleChrome();
   document.getElementById("signed-in-as").textContent = `${data.user.userId} · ${data.user.role}`;
-  document.getElementById("users-nav").classList.toggle("hidden", data.user.role !== "admin");
-  document.getElementById("admin-eyebrow").textContent = data.user.role === "admin" ? "Admin" : "Dashboard";
   document.getElementById("stat-due").textContent = data.stats.dueSoon;
   document.getElementById("stat-overdue").textContent = data.stats.overdue;
   document.getElementById("stat-campaigns").textContent = data.stats.campaignsLive;
-  document.getElementById("stat-unread").textContent = data.stats.unread;
   document.getElementById("stat-booked").textContent = data.stats.booked || 0;
-  document.getElementById("stat-confirmed").textContent = data.stats.confirmed || 0;
-  document.getElementById("stat-waiting").textContent = data.stats.waiting || 0;
-  document.getElementById("stat-arrived").textContent = data.stats.arrived || 0;
-  document.getElementById("stat-not-arrived").textContent = `${data.stats.notArrived || 0} not arrived`;
 
   const banner = document.getElementById("mode-banner");
   banner.textContent = `${data.connections.insights.detail} ${data.connections.whatsapp.detail}`;
@@ -157,19 +205,9 @@ async function loadDashboard() {
   document.getElementById("insights-pill").textContent = `Insights · ${data.connections.insights.mode}`;
   document.getElementById("whatsapp-pill").textContent = `WhatsApp · ${data.connections.whatsapp.mode}`;
   document.getElementById("insights-status").value = data.connections.insights.detail;
-  document.getElementById("simulate-inbound").classList.toggle("hidden", data.connections.whatsapp.mode !== "local");
-  document.getElementById("tata-jwt-field").classList.toggle("hidden", data.user.role !== "admin");
-  document.getElementById("upload-keys-panel").classList.toggle("hidden", data.user.role !== "admin");
-  if (data.user.role === "admin") await loadUploadKeys();
-  document.getElementById("insights-from-field").classList.toggle("hidden", data.user.role !== "admin");
-  document.getElementById("insights-to-field").classList.toggle("hidden", data.user.role !== "admin");
-  document.getElementById("settings-from-field").classList.toggle("hidden", data.user.role !== "admin");
-  document.getElementById("settings-to-field").classList.toggle("hidden", data.user.role !== "admin");
+  document.getElementById("whatsapp-status").value = data.connections.whatsapp.detail;
+  await loadUploadKeys();
   fillDateInputs(data.connections.insights.fromDate, data.connections.insights.toDate);
-  document.getElementById("settings-hint").textContent =
-    data.user.role === "admin"
-      ? "Set From date and To date, then Sync customers. If Railway cannot reach Insights, create an upload key below and use the office PC connector to upload the Next Service Type Report. CSV or Excel upload on this page still works."
-      : "Upload a CSV or Excel file with the same customer columns. WhatsApp tokens stay in server environment variables.";
 
   const form = document.getElementById("settings-form");
   form.dealership.value = data.settings.dealership || "";
@@ -190,10 +228,9 @@ async function loadDashboard() {
         <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
         <td>${escapeHtml(row.model)} · ${escapeHtml(row.registration || row.chassis)}</td>
         <td><span class="tag ${escapeHtml(row.status)}">${statusLabel(row.status)}</span><br />${escapeHtml(row.dueDate || "—")}</td>
-        <td>${bookingCell(row)}</td>
+        <td>${adminBookingCell(row)}</td>
         <td>
           <button type="button" class="btn ghost small" data-remind="${row.id}">Remind</button>
-          <button type="button" class="btn ghost small" data-open-crm="${row.id}">Open chat</button>
         </td>
       </tr>`
     )
@@ -208,6 +245,45 @@ async function loadDashboard() {
       </li>`
     )
     .join("");
+}
+
+async function loadCrm() {
+  const data = await api("/api/crm");
+  state.crm = data;
+  state.user = data.user;
+  state.whatsappMode = data.whatsapp.mode;
+  applyRoleChrome();
+  document.getElementById("signed-in-as").textContent = `${data.user.userId} · CRM staff`;
+  document.getElementById("crm-stat-unread").textContent = data.stats.unread || 0;
+  document.getElementById("crm-stat-booked").textContent = data.stats.booked || 0;
+  document.getElementById("crm-stat-confirmed").textContent = data.stats.confirmed || 0;
+  document.getElementById("crm-stat-waiting").textContent = data.stats.waiting || 0;
+  document.getElementById("crm-stat-arrived").textContent = data.stats.arrived || 0;
+  document.getElementById("crm-stat-not-arrived").textContent = `${data.stats.notArrived || 0} not arrived`;
+  document.getElementById("crm-whatsapp-pill").textContent = `WhatsApp · ${data.whatsapp.mode}`;
+  document.getElementById("simulate-inbound").classList.toggle("hidden", data.whatsapp.mode !== "local");
+
+  const banner = document.getElementById("mode-banner");
+  banner.textContent = data.whatsapp.detail;
+  banner.classList.toggle("local", data.whatsapp.mode === "local");
+
+  const rows = visibleCrmBookings();
+  document.getElementById("crm-booking-body").innerHTML = rows.length
+    ? rows
+        .map(
+          (row) => `<tr>
+            <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
+            <td>${escapeHtml(row.model)} · ${escapeHtml(row.registration || row.chassis)}</td>
+            <td>${escapeHtml(row.booking.date)} ${escapeHtml(row.booking.time)}</td>
+            <td>
+              <span class="tag ${escapeHtml(row.booking.status === "confirmed" ? "confirmed" : "booked")}">${escapeHtml(row.booking.status === "confirmed" ? "Confirmed" : "Booked")}</span>
+              <span class="tag ${escapeHtml(row.booking.arrival)}">${escapeHtml(arrivalLabel(row.booking.arrival))}</span>
+            </td>
+            <td>${crmBookingActions(row)}</td>
+          </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="5" class="muted">No booked customers in this view.</td></tr>`;
 }
 
 async function loadThreads() {
@@ -290,6 +366,14 @@ async function loadPreview() {
   document.getElementById("open-booking").href = data.bookingUrl;
 }
 
+async function refreshCrmViews() {
+  if (!isAdmin()) await loadCrm();
+  if (currentScreen() === "inbox") {
+    if (state.activeThreadId) await loadThread(state.activeThreadId);
+    await loadThreads();
+  }
+}
+
 document.querySelectorAll("[data-goto]").forEach((btn) => {
   btn.addEventListener("click", () => {
     location.hash = `#${btn.dataset.goto}`;
@@ -304,6 +388,18 @@ document.querySelectorAll("[data-due]").forEach((btn) => {
   });
 });
 
+document.querySelectorAll("[data-crm-filter]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    state.crmFilter = btn.dataset.crmFilter;
+    document.querySelectorAll("[data-crm-filter]").forEach((chip) => chip.classList.toggle("active", chip === btn));
+    await loadCrm();
+  });
+});
+
+document.querySelectorAll("[data-settings-tab]").forEach((btn) => {
+  btn.addEventListener("click", () => showSettingsTab(btn.dataset.settingsTab));
+});
+
 async function markArrival(customerId, arrival) {
   await api(`/api/customers/${customerId}/arrival`, {
     method: "POST",
@@ -311,11 +407,7 @@ async function markArrival(customerId, arrival) {
     body: JSON.stringify({ arrival }),
   });
   showToast(`Arrival marked ${arrivalLabel(arrival).toLowerCase()}.`);
-  await loadDashboard();
-  if (state.activeThreadId === Number(customerId) && currentScreen() === "crm") {
-    await loadThread(customerId);
-    await loadThreads();
-  }
+  await refreshCrmViews();
 }
 
 async function confirmBooking(customerId) {
@@ -325,28 +417,26 @@ async function confirmBooking(customerId) {
       ? "Booking confirmed. Confirmation recorded in local WhatsApp mode."
       : "Booking confirmed. Confirmation sent."
   );
-  await loadDashboard();
-  if (state.activeThreadId === Number(customerId)) {
-    await loadThread(customerId);
-    await loadThreads();
-  }
+  await refreshCrmViews();
 }
 
 document.getElementById("due-body").addEventListener("click", async (event) => {
   const remind = event.target.closest("[data-remind]");
-  const open = event.target.closest("[data-open-crm]");
+  if (!remind) return;
+  const result = await api(`/api/customers/${remind.dataset.remind}/remind`, { method: "POST" });
+  showToast(result.result.mode === "local" ? "Reminder recorded in local WhatsApp mode." : "Reminder sent.");
+  await loadDashboard();
+});
+
+document.getElementById("crm-booking-body").addEventListener("click", async (event) => {
+  const confirm = event.target.closest("[data-confirm-booking]");
   const arrival = event.target.closest("[data-arrival]");
-  if (remind) {
-    const result = await api(`/api/customers/${remind.dataset.remind}/remind`, { method: "POST" });
-    showToast(result.result.mode === "local" ? "Reminder recorded in local WhatsApp mode." : "Reminder sent.");
-    await loadDashboard();
-  }
+  const open = event.target.closest("[data-open-inbox]");
+  if (confirm) await confirmBooking(confirm.dataset.confirmBooking);
+  if (arrival) await markArrival(arrival.dataset.customer, arrival.dataset.arrival);
   if (open) {
-    state.activeThreadId = Number(open.dataset.openCrm);
-    location.hash = "#crm";
-  }
-  if (arrival) {
-    await markArrival(arrival.dataset.customer, arrival.dataset.arrival);
+    state.activeThreadId = Number(open.dataset.openInbox);
+    location.hash = "#inbox";
   }
 });
 
@@ -459,7 +549,7 @@ async function loadUsers() {
     .map(
       (user) => `<tr>
         <td>${escapeHtml(user.userId)}</td>
-        <td>${escapeHtml(user.role)}</td>
+        <td>${escapeHtml(user.role === "user" ? "CRM staff" : user.role)}</td>
         <td>${user.active ? "Active" : "Disabled"}</td>
         <td>
           <button type="button" class="btn ghost small" data-reset-user="${user.id}">Reset password</button>
@@ -519,19 +609,9 @@ document.getElementById("logout").addEventListener("click", async () => {
   location.href = "/login.html";
 });
 
-["insights-from", "insights-to"].forEach((id) => {
-  document.getElementById(id).addEventListener("change", () => {
-    const form = document.getElementById("settings-form");
-    if (form.fromDate) form.fromDate.value = document.getElementById("insights-from").value;
-    if (form.toDate) form.toDate.value = document.getElementById("insights-to").value;
-  });
-});
-
 document.getElementById("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
-  if (form.fromDate) document.getElementById("insights-from").value = form.fromDate.value;
-  if (form.toDate) document.getElementById("insights-to").value = form.toDate.value;
   await api("/api/settings", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -635,10 +715,15 @@ document.getElementById("send-preview").addEventListener("click", async () => {
 
 window.addEventListener("hashchange", renderScreen);
 
-if (!location.hash) location.hash = "#admin";
 api("/api/me")
-  .then(() => loadDashboard())
-  .then(renderScreen)
+  .then(async (data) => {
+    state.user = data.user;
+    applyRoleChrome();
+    if (isAdmin()) await loadDashboard();
+    else await loadCrm();
+    if (!location.hash) location.hash = `#${homeScreen()}`;
+    renderScreen();
+  })
   .catch((error) => {
     if (error.message !== "Login required") showToast(error.message);
   });

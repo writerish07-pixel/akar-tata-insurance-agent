@@ -22,7 +22,7 @@ Then open [http://127.0.0.1:3847](http://127.0.0.1:3847).
 
 1. Sign in to the Railway app as admin.
 2. Open **My dashboard**.
-3. In **Office PC connector**, type a label and click **Create upload key**.
+3. In **Settings → Office PC**, type a label and click **Create upload key**.
 4. Copy the key. It is shown once.
 
 ## Use on the office PC
