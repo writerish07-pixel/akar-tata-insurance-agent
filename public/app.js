@@ -17,7 +17,39 @@ function showToast(text) {
   toastEl.textContent = text;
   toastEl.classList.remove("hidden");
   clearTimeout(showToast.timer);
-  showToast.timer = setTimeout(() => toastEl.classList.add("hidden"), 2400);
+  showToast.timer = setTimeout(() => toastEl.classList.add("hidden"), String(text || "").length > 80 ? 7000 : 2400);
+}
+
+function isoDate(value) {
+  return String(value || "").slice(0, 10);
+}
+
+function defaultFromDate() {
+  return new Date().toISOString().slice(0, 10);
+}
+
+function defaultToDate() {
+  const date = new Date();
+  date.setUTCDate(date.getUTCDate() + 30);
+  return date.toISOString().slice(0, 10);
+}
+
+function currentDateRange() {
+  const fromDate = document.getElementById("insights-from").value || document.getElementById("settings-form").fromDate?.value || "";
+  const toDate = document.getElementById("insights-to").value || document.getElementById("settings-form").toDate?.value || "";
+  return { fromDate, toDate };
+}
+
+function fillDateInputs(fromDate, toDate) {
+  const from = isoDate(fromDate) || defaultFromDate();
+  const to = isoDate(toDate) || defaultToDate();
+  const headerFrom = document.getElementById("insights-from");
+  const headerTo = document.getElementById("insights-to");
+  const form = document.getElementById("settings-form");
+  if (headerFrom && !headerFrom.value) headerFrom.value = from;
+  if (headerTo && !headerTo.value) headerTo.value = to;
+  if (form.fromDate && !form.fromDate.value) form.fromDate.value = headerFrom.value || from;
+  if (form.toDate && !form.toDate.value) form.toDate.value = headerTo.value || to;
 }
 
 function authHeaders(extra = {}) {
@@ -96,9 +128,14 @@ async function loadDashboard() {
   document.getElementById("insights-status").value = data.connections.insights.detail;
   document.getElementById("simulate-inbound").classList.toggle("hidden", data.connections.whatsapp.mode !== "local");
   document.getElementById("tata-jwt-field").classList.toggle("hidden", data.user.role !== "admin");
+  document.getElementById("insights-from-field").classList.toggle("hidden", data.user.role !== "admin");
+  document.getElementById("insights-to-field").classList.toggle("hidden", data.user.role !== "admin");
+  document.getElementById("settings-from-field").classList.toggle("hidden", data.user.role !== "admin");
+  document.getElementById("settings-to-field").classList.toggle("hidden", data.user.role !== "admin");
+  fillDateInputs(data.connections.insights.fromDate, data.connections.insights.toDate);
   document.getElementById("settings-hint").textContent =
     data.user.role === "admin"
-      ? "Upload a CSV or Excel file with the same customer columns. Paste the Tata JWT in Tata Insights JWT to save it for customer fetch. The saved token is stored on the server and is never shown back. WhatsApp tokens stay in server environment variables."
+      ? "Set From date and To date, then Sync customers. The saved Tata JWT is used to fill Next Service Date Between on PCBU Service > Service Marketing > Next Service Type Report. If the portal cannot be reached, upload a CSV or Excel file. The saved token is stored on the server and is never shown back."
       : "Upload a CSV or Excel file with the same customer columns. WhatsApp tokens stay in server environment variables.";
 
   const form = document.getElementById("settings-form");
@@ -235,10 +272,16 @@ document.getElementById("due-body").addEventListener("click", async (event) => {
 });
 
 document.getElementById("sync-insights").addEventListener("click", async () => {
-  const result = await api("/api/insights/sync", { method: "POST" });
-  showToast(result.message || `Imported ${result.imported} vehicles from Insights.`);
+  const range = currentDateRange();
+  const result = await api("/api/insights/sync", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify(range),
+  });
   if (result.fallback) {
-    await api("/api/import/sample", { method: "POST" });
+    showToast(result.message || "Insights sync failed. Upload a CSV or Excel file instead.");
+  } else {
+    showToast(result.message || `Imported ${result.imported} vehicles from Insights.`);
   }
   await loadDashboard();
 });
@@ -334,9 +377,19 @@ document.getElementById("logout").addEventListener("click", async () => {
   location.href = "/login.html";
 });
 
+["insights-from", "insights-to"].forEach((id) => {
+  document.getElementById(id).addEventListener("change", () => {
+    const form = document.getElementById("settings-form");
+    if (form.fromDate) form.fromDate.value = document.getElementById("insights-from").value;
+    if (form.toDate) form.toDate.value = document.getElementById("insights-to").value;
+  });
+});
+
 document.getElementById("settings-form").addEventListener("submit", async (event) => {
   event.preventDefault();
   const form = event.target;
+  if (form.fromDate) document.getElementById("insights-from").value = form.fromDate.value;
+  if (form.toDate) document.getElementById("insights-to").value = form.toDate.value;
   await api("/api/settings", {
     method: "PATCH",
     headers: { "Content-Type": "application/json" },
@@ -347,6 +400,8 @@ document.getElementById("settings-form").addEventListener("submit", async (event
       serviceIntervalDays: form.serviceIntervalDays.value,
       publicBaseUrl: form.publicBaseUrl.value,
       insightsToken: form.insightsToken ? form.insightsToken.value.trim() : "",
+      fromDate: form.fromDate ? form.fromDate.value : "",
+      toDate: form.toDate ? form.toDate.value : "",
     }),
   });
   showToast("Settings saved.");

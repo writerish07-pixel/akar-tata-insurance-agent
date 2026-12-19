@@ -163,6 +163,23 @@ main {
   display: flex;
   gap: 0.5rem;
   flex-wrap: wrap;
+  align-items: end;
+}
+
+.head-actions label {
+  display: grid;
+  gap: 0.2rem;
+  font-size: 0.75rem;
+  color: var(--muted);
+}
+
+.head-actions input[type="date"] {
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.45rem 0.6rem;
+  font: inherit;
+  color: var(--ink);
+  background: #fff;
 }
 
 .btn {
@@ -366,7 +383,7 @@ th {
 }
 
 .settings label:nth-child(5),
-.settings label:nth-child(6),
+.settings label.span-2,
 .settings label:last-child {
   grid-column: 1 / -1;
 }

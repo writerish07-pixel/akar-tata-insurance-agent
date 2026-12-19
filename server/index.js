@@ -18,7 +18,13 @@ import {
 import { addDaysIso, diffDays, todayIso, vehiclesFromCsv } from "./csv.js";
 import { assignOrphanRows, db, getUserSettings, nowIso, setUserSetting } from "./db.js";
 import { looksLikeXlsx, vehiclesFromXlsx } from "./excel.js";
-import { fetchInsightsVehicles, insightsStatus, saveInsightsToken } from "./insights.js";
+import {
+  fetchInsightsVehicles,
+  insightsStatus,
+  saveDateRange,
+  saveInsightsToken,
+  validateDateRange,
+} from "./insights.js";
 import { parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -546,10 +552,30 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "POST" && pathname === "/api/insights/sync") {
-    const result = await fetchInsightsVehicles();
-    if (result.ok && result.vehicles.length) {
-      upsertVehicles(user.id, result.vehicles, "insights");
-      send(res, 200, { imported: result.vehicles.length, source: "insights", connections: result.status });
+    const body = parseJson(await readBody(req));
+    if (user.role === "admin" && (body.fromDate || body.toDate)) {
+      const range = validateDateRange(body.fromDate, body.toDate);
+      if (!range.ok) {
+        send(res, 400, { error: range.error });
+        return;
+      }
+      saveDateRange(range.fromDate, range.toDate);
+    }
+    const saved = insightsStatus();
+    const result = await fetchInsightsVehicles({
+      fromDate: body.fromDate || saved.fromDate,
+      toDate: body.toDate || saved.toDate,
+    });
+    if (result.ok) {
+      if (result.vehicles.length) upsertVehicles(user.id, result.vehicles, "insights");
+      send(res, 200, {
+        imported: result.vehicles.length,
+        skipped: result.skipped || 0,
+        source: "insights",
+        fallback: false,
+        connections: result.status,
+        message: result.status.detail,
+      });
       return;
     }
     send(res, 200, {
@@ -557,7 +583,7 @@ async function handleApi(req, res, url) {
       source: "fallback",
       fallback: true,
       connections: result.status,
-      message: result.status.detail,
+      message: result.message || result.status.detail,
     });
     return;
   }
@@ -573,6 +599,14 @@ async function handleApi(req, res, url) {
     }
     if (body.insightsToken != null && String(body.insightsToken).trim()) {
       saveInsightsToken(body.insightsToken);
+    }
+    if (user.role === "admin" && (body.fromDate || body.toDate)) {
+      const range = validateDateRange(body.fromDate, body.toDate);
+      if (!range.ok) {
+        send(res, 400, { error: range.error });
+        return;
+      }
+      saveDateRange(range.fromDate, range.toDate);
     }
     send(res, 200, { settings: getUserSettings(user.id), connections: { insights: insightsStatus() } });
     return;

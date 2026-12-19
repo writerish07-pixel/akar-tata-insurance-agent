@@ -39,11 +39,19 @@
               <p class="eyebrow" id="admin-eyebrow">Dashboard</p>
               <h2 id="admin-title">Due customers and campaigns</h2>
               <p class="lede" id="admin-lede">
-                Due list from the local database. Insights live fetch stays off unless the server is configured for it.
+                Due list from the local database. With a saved Tata JWT, Sync customers fills Next Service Date Between on the Insights Next Service Type Report.
               </p>
             </div>
             <div class="head-actions">
               <button type="button" class="btn secondary" data-goto="customer">Preview customer message</button>
+              <label class="admin-only hidden" id="insights-from-field">
+                From date
+                <input id="insights-from" type="date" />
+              </label>
+              <label class="admin-only hidden" id="insights-to-field">
+                To date
+                <input id="insights-to" type="date" />
+              </label>
               <button type="button" class="btn" id="sync-insights">Sync customers</button>
             </div>
           </header>
@@ -101,7 +109,7 @@
                   <label>Reminder window (days) <input name="reminderWindowDays" type="number" min="1" /></label>
                   <label>Service interval (days) <input name="serviceIntervalDays" type="number" min="30" /></label>
                   <label>Public booking base URL <input name="publicBaseUrl" /></label>
-                  <label>Tata Insights <input id="insights-status" readonly /></label>
+                  <label class="span-2">Tata Insights <input id="insights-status" readonly /></label>
                   <label class="admin-only hidden" id="tata-jwt-field">
                     Tata Insights JWT
                     <input
@@ -110,6 +118,14 @@
                       autocomplete="off"
                       placeholder="Paste the Tata JWT. The saved token is not shown again."
                     />
+                  </label>
+                  <label class="admin-only hidden" id="settings-from-field">
+                    Next Service Date from
+                    <input name="fromDate" type="date" />
+                  </label>
+                  <label class="admin-only hidden" id="settings-to-field">
+                    Next Service Date to
+                    <input name="toDate" type="date" />
                   </label>
                 </form>
                 <div class="settings-actions">
