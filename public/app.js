@@ -1,0 +1,333 @@
+const state = {
+  filter: "all",
+  dashboard: null,
+  threads: [],
+  threadFilter: "all",
+  threadQuery: "",
+  activeThreadId: null,
+  includeBooking: false,
+  previewCustomerId: null,
+  whatsappMode: "local",
+};
+
+const toastEl = document.getElementById("toast");
+
+function showToast(text) {
+  toastEl.textContent = text;
+  toastEl.classList.remove("hidden");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => toastEl.classList.add("hidden"), 2400);
+}
+
+async function api(path, options = {}) {
+  const response = await fetch(path, options);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(data.error || "Request failed");
+  return data;
+}
+
+function currentScreen() {
+  const hash = (location.hash || "#admin").slice(1);
+  return ["admin", "crm", "customer"].includes(hash) ? hash : "admin";
+}
+
+function renderScreen() {
+  const screen = currentScreen();
+  document.querySelectorAll(".screen").forEach((el) => {
+    el.classList.toggle("active", el.id === `screen-${screen}`);
+  });
+  document.querySelectorAll(".nav-link").forEach((el) => {
+    el.classList.toggle("active", el.dataset.screen === screen);
+  });
+  if (screen === "crm") loadThreads();
+  if (screen === "customer") loadPreview();
+}
+
+function escapeHtml(value) {
+  return String(value ?? "")
+    .replace(/&/g, "&amp;")
+    .replace(/</g, "&lt;")
+    .replace(/>/g, "&gt;")
+    .replace(/"/g, "&quot;");
+}
+
+function statusLabel(status) {
+  if (status === "due") return "Due soon";
+  if (status === "overdue") return "Overdue";
+  if (status === "booked") return "Booked";
+  return status;
+}
+
+async function loadDashboard() {
+  const data = await api(`/api/dashboard?filter=${encodeURIComponent(state.filter)}`);
+  state.dashboard = data;
+  state.whatsappMode = data.connections.whatsapp.mode;
+  document.getElementById("stat-due").textContent = data.stats.dueSoon;
+  document.getElementById("stat-overdue").textContent = data.stats.overdue;
+  document.getElementById("stat-campaigns").textContent = data.stats.campaignsLive;
+  document.getElementById("stat-unread").textContent = data.stats.unread;
+
+  const banner = document.getElementById("mode-banner");
+  banner.textContent = `${data.connections.insights.detail} ${data.connections.whatsapp.detail}`;
+  banner.classList.toggle("local", data.connections.whatsapp.mode === "local");
+  document.getElementById("insights-pill").textContent = `Insights · ${data.connections.insights.mode}`;
+  document.getElementById("whatsapp-pill").textContent = `WhatsApp · ${data.connections.whatsapp.mode}`;
+  document.getElementById("insights-status").value = data.connections.insights.detail;
+  document.getElementById("simulate-inbound").classList.toggle("hidden", data.connections.whatsapp.mode !== "local");
+
+  const form = document.getElementById("settings-form");
+  form.dealership.value = data.settings.dealership || "";
+  form.whatsappName.value = data.settings.whatsappName || "";
+  form.reminderWindowDays.value = data.settings.reminderWindowDays || "30";
+  form.serviceIntervalDays.value = data.settings.serviceIntervalDays || "180";
+  form.publicBaseUrl.value = data.settings.publicBaseUrl || "";
+
+  document.getElementById("due-body").innerHTML = data.customers
+    .map(
+      (row) => `<tr>
+        <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
+        <td>${escapeHtml(row.model)} · ${escapeHtml(row.registration || row.chassis)}</td>
+        <td><span class="tag ${escapeHtml(row.status)}">${statusLabel(row.status)}</span><br />${escapeHtml(row.dueDate || "—")}</td>
+        <td>${escapeHtml(row.booking ? `Booked ${row.booking.date} ${row.booking.time}` : row.lastReminder)}</td>
+        <td>
+          <button type="button" class="btn ghost small" data-remind="${row.id}">Remind</button>
+          <button type="button" class="btn ghost small" data-open-crm="${row.id}">Open chat</button>
+        </td>
+      </tr>`
+    )
+    .join("");
+
+  document.getElementById("campaign-list").innerHTML = data.campaigns
+    .map(
+      (item) => `<li>
+        <strong>${escapeHtml(item.name)}</strong>
+        <p>${escapeHtml(item.audience)} · ${item.sent_count || 0} sent · ${escapeHtml(item.status)}</p>
+        <button type="button" class="btn small" data-send-campaign="${item.id}">Send campaign</button>
+      </li>`
+    )
+    .join("");
+}
+
+async function loadThreads() {
+  const data = await api("/api/threads");
+  state.threads = data.threads;
+  if (!state.activeThreadId && data.threads[0]) state.activeThreadId = data.threads[0].id;
+  renderThreads();
+  if (state.activeThreadId) await loadThread(state.activeThreadId);
+}
+
+function visibleThreads() {
+  return state.threads.filter((thread) => {
+    const matchesFilter =
+      state.threadFilter === "all" ||
+      (state.threadFilter === "inbound" && thread.lastDir === "inbound") ||
+      (state.threadFilter === "outbound" && thread.lastDir === "outbound");
+    const q = state.threadQuery.trim().toLowerCase();
+    const matchesQuery = !q || thread.name.toLowerCase().includes(q) || String(thread.mobile || "").includes(q);
+    return matchesFilter && matchesQuery;
+  });
+}
+
+function renderThreads() {
+  const list = visibleThreads();
+  document.getElementById("threads").innerHTML = list
+    .map(
+      (thread) => `<button type="button" class="thread ${thread.id === state.activeThreadId ? "active" : ""}" data-thread="${thread.id}">
+        <strong>${escapeHtml(thread.name)} ${thread.unread ? `<span class="unread">${thread.unread}</span>` : ""}</strong>
+        <span>${escapeHtml(thread.preview)}</span>
+        <em>${thread.lastDir === "inbound" ? "Inbound" : "Outbound"} · ${escapeHtml(thread.vehicle)}</em>
+      </button>`
+    )
+    .join("");
+}
+
+async function loadThread(id) {
+  state.activeThreadId = Number(id);
+  const data = await api(`/api/threads/${id}`);
+  document.getElementById("thread-head").innerHTML = `<h3>${escapeHtml(data.customer.name)}</h3><p>${escapeHtml(data.customer.mobile || "No mobile")} · ${escapeHtml(data.customer.model)} · ${escapeHtml(data.customer.registration || data.customer.chassis)}</p>`;
+  document.getElementById("messages").innerHTML = data.messages
+    .map(
+      (msg) => `<article class="msg ${msg.direction}">
+        <span class="dir">${msg.direction === "out" ? "Outbound" : "Inbound"}</span>
+        <p>${escapeHtml(msg.body)}</p>
+        ${msg.bookingUrl ? `<a class="cta" href="${escapeHtml(msg.bookingUrl)}" target="_blank" rel="noreferrer">Booking</a>` : ""}
+        <time>${escapeHtml(msg.createdAt.slice(11, 16))}</time>
+      </article>`
+    )
+    .join("");
+  renderThreads();
+}
+
+async function loadPreview() {
+  if (!state.dashboard) await loadDashboard();
+  const customer = state.dashboard.customers.find((row) => row.id === state.previewCustomerId) || state.dashboard.customers[0];
+  if (!customer) return;
+  state.previewCustomerId = customer.id;
+  const data = await api(`/api/customers/${customer.id}/preview`);
+  document.getElementById("preview-from").textContent = data.whatsappName;
+  document.getElementById("preview-body").textContent = data.body;
+  document.getElementById("preview-meta").innerHTML = `
+    <div><dt>To</dt><dd>${escapeHtml(data.customer.name)} · ${escapeHtml(data.customer.mobile || "No mobile")}</dd></div>
+    <div><dt>Vehicle</dt><dd>${escapeHtml(data.customer.model)} · ${escapeHtml(data.customer.registration || data.customer.chassis)}</dd></div>
+    <div><dt>Due</dt><dd>${escapeHtml(data.customer.dueDate || "—")}</dd></div>
+    <div><dt>From</dt><dd>${escapeHtml(data.whatsappName)}</dd></div>`;
+  document.getElementById("open-booking").href = data.bookingUrl;
+}
+
+document.querySelectorAll("[data-goto]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    location.hash = `#${btn.dataset.goto}`;
+  });
+});
+
+document.querySelectorAll("[data-due]").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    state.filter = btn.dataset.due;
+    document.querySelectorAll("[data-due]").forEach((chip) => chip.classList.toggle("active", chip === btn));
+    await loadDashboard();
+  });
+});
+
+document.getElementById("due-body").addEventListener("click", async (event) => {
+  const remind = event.target.closest("[data-remind]");
+  const open = event.target.closest("[data-open-crm]");
+  if (remind) {
+    const result = await api(`/api/customers/${remind.dataset.remind}/remind`, { method: "POST" });
+    showToast(result.result.mode === "local" ? "Reminder recorded in local WhatsApp mode." : "Reminder sent.");
+    await loadDashboard();
+  }
+  if (open) {
+    state.activeThreadId = Number(open.dataset.openCrm);
+    location.hash = "#crm";
+  }
+});
+
+document.getElementById("sync-insights").addEventListener("click", async () => {
+  const result = await api("/api/insights/sync", { method: "POST" });
+  showToast(result.message || `Imported ${result.imported} vehicles from Insights.`);
+  if (result.fallback) {
+    await api("/api/import/sample", { method: "POST" });
+  }
+  await loadDashboard();
+});
+
+document.getElementById("load-sample").addEventListener("click", async () => {
+  const result = await api("/api/import/sample", { method: "POST" });
+  showToast(`Loaded ${result.imported} sample vehicles.`);
+  await loadDashboard();
+});
+
+document.getElementById("csv-file").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const text = await file.text();
+  const result = await api("/api/import/csv", { method: "POST", headers: { "Content-Type": "text/csv" }, body: text });
+  showToast(`Imported ${result.imported} vehicles from CSV.`);
+  await loadDashboard();
+});
+
+document.getElementById("settings-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  await api("/api/settings", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      dealership: form.dealership.value,
+      whatsappName: form.whatsappName.value,
+      reminderWindowDays: form.reminderWindowDays.value,
+      serviceIntervalDays: form.serviceIntervalDays.value,
+      publicBaseUrl: form.publicBaseUrl.value,
+    }),
+  });
+  showToast("Settings saved.");
+  await loadDashboard();
+});
+
+document.getElementById("new-campaign").addEventListener("click", async () => {
+  await api("/api/campaigns", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ name: "Service due reminders", audience: "due" }),
+  });
+  showToast("Campaign draft saved.");
+  await loadDashboard();
+});
+
+document.getElementById("campaign-list").addEventListener("click", async (event) => {
+  const btn = event.target.closest("[data-send-campaign]");
+  if (!btn) return;
+  const result = await api(`/api/campaigns/${btn.dataset.sendCampaign}/send`, { method: "POST" });
+  showToast(`Campaign recorded for ${result.sent} customers (${result.mode} mode).`);
+  await loadDashboard();
+});
+
+document.querySelectorAll("[data-thread-filter]").forEach((btn) => {
+  btn.addEventListener("click", () => {
+    state.threadFilter = btn.dataset.threadFilter;
+    document.querySelectorAll("[data-thread-filter]").forEach((chip) => chip.classList.toggle("active", chip === btn));
+    renderThreads();
+  });
+});
+
+document.getElementById("thread-search").addEventListener("input", (event) => {
+  state.threadQuery = event.target.value;
+  renderThreads();
+});
+
+document.getElementById("threads").addEventListener("click", async (event) => {
+  const btn = event.target.closest("[data-thread]");
+  if (!btn) return;
+  await loadThread(btn.dataset.thread);
+  await loadThreads();
+});
+
+document.getElementById("insert-booking").addEventListener("click", () => {
+  state.includeBooking = true;
+  showToast("Next reply will include a Booking button.");
+});
+
+document.getElementById("simulate-inbound").addEventListener("click", async () => {
+  if (!state.activeThreadId) return;
+  await api("/api/dev/inbound", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ customerId: state.activeThreadId, text: "Can I come Saturday morning?" }),
+  });
+  await loadThread(state.activeThreadId);
+  await loadThreads();
+});
+
+document.getElementById("composer").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  if (!state.activeThreadId) return;
+  const input = document.getElementById("reply");
+  const text = input.value.trim();
+  if (!text) return;
+  await api(`/api/threads/${state.activeThreadId}/reply`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ text, includeBooking: state.includeBooking }),
+  });
+  state.includeBooking = false;
+  input.value = "";
+  showToast(state.whatsappMode === "local" ? "Reply recorded in local WhatsApp mode." : "Reply sent.");
+  await loadThread(state.activeThreadId);
+  await loadThreads();
+});
+
+document.getElementById("booking-btn").addEventListener("click", () => {
+  const href = document.getElementById("open-booking").href;
+  if (href) window.open(href, "_blank", "noreferrer");
+});
+
+document.getElementById("send-preview").addEventListener("click", async () => {
+  if (!state.previewCustomerId) return;
+  await api(`/api/customers/${state.previewCustomerId}/remind`, { method: "POST" });
+  showToast("Reminder recorded with a Booking button.");
+});
+
+window.addEventListener("hashchange", renderScreen);
+
+if (!location.hash) location.hash = "#admin";
+loadDashboard().then(renderScreen).catch((error) => showToast(error.message));

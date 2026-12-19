@@ -18,3 +18,8 @@ Thumbs.db
 dist/
 build/
 coverage/
+
+# Local database
+data/*.sqlite
+data/*.sqlite-*
+data/*.db

@@ -1,0 +1,626 @@
+import { createServer } from "node:http";
+import { readFileSync, existsSync } from "node:fs";
+import { extname, join, resolve } from "node:path";
+import { randomBytes } from "node:crypto";
+import { fileURLToPath } from "node:url";
+import { addDaysIso, diffDays, todayIso, vehiclesFromCsv } from "./csv.js";
+import { db, getSetting, getSettings, nowIso, setSetting } from "./db.js";
+import { fetchInsightsVehicles, insightsStatus } from "./insights.js";
+import { parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
+
+const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
+const publicDir = join(root, "public");
+const samplePath = join(root, "sample/insights-service-export.csv");
+const port = Number(process.env.PORT || 3000);
+
+const MIME = {
+  ".html": "text/html; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".json": "application/json; charset=utf-8",
+  ".csv": "text/csv; charset=utf-8",
+};
+
+function send(res, status, body, headers = {}) {
+  const payload = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
+  res.writeHead(status, {
+    "Content-Type": typeof body === "string" || Buffer.isBuffer(body) ? "text/plain; charset=utf-8" : "application/json; charset=utf-8",
+    ...headers,
+  });
+  res.end(payload);
+}
+
+function readBody(req) {
+  return new Promise((resolveBody, reject) => {
+    const chunks = [];
+    let size = 0;
+    req.on("data", (chunk) => {
+      size += chunk.length;
+      if (size > 2_000_000) {
+        reject(new Error("Request too large"));
+        req.destroy();
+        return;
+      }
+      chunks.push(chunk);
+    });
+    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
+    req.on("error", reject);
+  });
+}
+
+function parseJson(text) {
+  if (!text) return {};
+  return JSON.parse(text);
+}
+
+function upsertVehicles(vehicles, source) {
+  const stmt = db.prepare(`
+    INSERT INTO customers (
+      chassis, registration, name, mobile, model, warranty_end, last_service, extended_end, next_service, source, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(chassis) DO UPDATE SET
+      registration = excluded.registration,
+      name = excluded.name,
+      mobile = excluded.mobile,
+      model = excluded.model,
+      warranty_end = excluded.warranty_end,
+      last_service = excluded.last_service,
+      extended_end = excluded.extended_end,
+      next_service = excluded.next_service,
+      source = excluded.source,
+      updated_at = excluded.updated_at
+  `);
+  const stamp = nowIso();
+  vehicles.forEach((vehicle) => {
+    stmt.run(
+      vehicle.chassis,
+      vehicle.registration || "",
+      vehicle.name || vehicle.customer || "Unknown customer",
+      vehicle.mobile || "",
+      vehicle.model || "",
+      vehicle.warrantyEnd || "",
+      vehicle.lastService || "",
+      vehicle.extendedEnd || "",
+      vehicle.nextService || "",
+      source,
+      stamp
+    );
+  });
+}
+
+function bookingFor(customerId) {
+  return db
+    .prepare("SELECT * FROM bookings WHERE customer_id = ? AND status = 'confirmed' ORDER BY id DESC LIMIT 1")
+    .get(customerId);
+}
+
+function lastMessage(customerId) {
+  return db.prepare("SELECT * FROM messages WHERE customer_id = ? ORDER BY id DESC LIMIT 1").get(customerId);
+}
+
+function dueDateFor(customer, intervalDays) {
+  if (customer.next_service) return customer.next_service;
+  if (customer.last_service) return addDaysIso(customer.last_service, intervalDays);
+  return "";
+}
+
+function decorateCustomer(customer) {
+  const settings = getSettings();
+  const windowDays = Number(settings.reminderWindowDays || 30);
+  const intervalDays = Number(settings.serviceIntervalDays || 180);
+  const today = todayIso();
+  const dueDate = dueDateFor(customer, intervalDays);
+  const delta = dueDate ? diffDays(today, dueDate) : null;
+  const booking = bookingFor(customer.id);
+  const last = lastMessage(customer.id);
+  let status = "later";
+  if (booking) status = "booked";
+  else if (delta != null && delta < 0) status = "overdue";
+  else if (delta != null && delta <= windowDays) status = "due";
+
+  return {
+    id: customer.id,
+    chassis: customer.chassis,
+    registration: customer.registration,
+    name: customer.name,
+    mobile: customer.mobile,
+    model: customer.model,
+    lastService: customer.last_service,
+    nextService: customer.next_service,
+    dueDate,
+    status,
+    booking: booking
+      ? { date: booking.slot_date, time: booking.slot_time, status: booking.status }
+      : null,
+    lastReminder: last
+      ? `${last.direction === "out" ? "WhatsApp" : "Reply"} · ${last.created_at.slice(0, 10)}`
+      : "Not sent",
+    source: customer.source,
+  };
+}
+
+function listDue(filter = "all") {
+  const rows = db.prepare("SELECT * FROM customers ORDER BY name").all().map(decorateCustomer);
+  const visible = rows.filter((row) => row.status !== "later" || filter === "all-vehicles");
+  if (filter === "all") return visible.filter((row) => ["due", "overdue", "booked"].includes(row.status));
+  return visible.filter((row) => row.status === filter);
+}
+
+function ensureToken(customerId) {
+  const existing = db
+    .prepare("SELECT token FROM booking_tokens WHERE customer_id = ? ORDER BY created_at DESC LIMIT 1")
+    .get(customerId);
+  if (existing) return existing.token;
+  const token = randomBytes(12).toString("hex");
+  db.prepare("INSERT INTO booking_tokens (token, customer_id, created_at) VALUES (?, ?, ?)").run(
+    token,
+    customerId,
+    nowIso()
+  );
+  return token;
+}
+
+function bookingUrl(token) {
+  const base = (getSetting("publicBaseUrl") || process.env.PUBLIC_BASE_URL || `http://127.0.0.1:${port}`).replace(/\/$/, "");
+  return `${base}/book/${token}`;
+}
+
+function reminderText(customer, token) {
+  const vehicle = [customer.model, customer.registration || customer.chassis].filter(Boolean).join(" · ");
+  const due = decorateCustomer(customer).dueDate || "soon";
+  return `Namaste ${customer.name.split(" ")[0]}, your Tata ${vehicle} is due for service around ${due}. Book a slot at ${getSetting("dealership")}.`;
+}
+
+function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status }) {
+  const result = db
+    .prepare(
+      `INSERT INTO messages (customer_id, direction, body, booking_token, campaign_id, wa_id, status, created_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    )
+    .run(customerId, direction, body, bookingToken || null, campaignId || null, waId || "", status, nowIso());
+  return Number(result.lastInsertRowid);
+}
+
+async function sendReminder(customer, campaignId = null) {
+  const token = ensureToken(customer.id);
+  const body = reminderText(customer, token);
+  const url = bookingUrl(token);
+  const result = await sendWhatsApp({ mobile: customer.mobile, body: `${body} ${url}`, bookingUrl: url });
+  recordMessage({
+    customerId: customer.id,
+    direction: "out",
+    body,
+    bookingToken: token,
+    campaignId,
+    waId: result.waId,
+    status: result.status,
+  });
+  return result;
+}
+
+function findCustomerByMobile(mobile) {
+  const digits = String(mobile || "").replace(/\D/g, "");
+  const rows = db.prepare("SELECT * FROM customers").all();
+  return rows.find((row) => {
+    const value = String(row.mobile || "").replace(/\D/g, "");
+    return value && (digits.endsWith(value) || value.endsWith(digits.slice(-10)));
+  });
+}
+
+function unreadCount(customerId) {
+  const read = db.prepare("SELECT last_read_id FROM thread_reads WHERE customer_id = ?").get(customerId);
+  const lastRead = read ? read.last_read_id : 0;
+  const row = db
+    .prepare("SELECT COUNT(*) AS n FROM messages WHERE customer_id = ? AND direction = 'in' AND id > ?")
+    .get(customerId, lastRead);
+  return row.n;
+}
+
+function threadSummaries() {
+  const customers = db
+    .prepare(
+      `SELECT DISTINCT c.* FROM customers c
+       JOIN messages m ON m.customer_id = c.id
+       ORDER BY c.name`
+    )
+    .all();
+  return customers
+    .map((customer) => {
+      const last = lastMessage(customer.id);
+      return {
+        id: customer.id,
+        name: customer.name,
+        mobile: customer.mobile,
+        vehicle: `${customer.model || "Vehicle"} · ${customer.registration || customer.chassis}`,
+        preview: last ? last.body : "",
+        lastDir: last && last.direction === "in" ? "inbound" : "outbound",
+        unread: unreadCount(customer.id),
+        lastAt: last ? last.created_at : "",
+      };
+    })
+    .sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
+}
+
+function openSlots() {
+  const days = [];
+  const today = todayIso();
+  for (let i = 1; i <= 10 && days.length < 5; i += 1) {
+    const iso = addDaysIso(today, i);
+    const date = new Date(`${iso}T00:00:00Z`);
+    if (date.getUTCDay() === 0) continue;
+    days.push(iso);
+  }
+  const times = ["09:30", "11:00", "15:30"];
+  return { days, times, taken: [] };
+}
+
+function dashboardPayload(filter) {
+  const due = listDue(filter === "all" ? "all" : filter);
+  const allDue = listDue("all");
+  const campaigns = db.prepare("SELECT * FROM campaigns ORDER BY id DESC").all();
+  const unread = threadSummaries().reduce((sum, thread) => sum + thread.unread, 0);
+  return {
+    stats: {
+      dueSoon: allDue.filter((row) => row.status === "due").length,
+      overdue: allDue.filter((row) => row.status === "overdue").length,
+      campaignsLive: campaigns.filter((row) => row.status === "sent" || row.status === "live").length,
+      unread,
+    },
+    customers: due,
+    campaigns,
+    settings: getSettings(),
+    connections: {
+      insights: insightsStatus(),
+      whatsapp: whatsappStatus(),
+    },
+  };
+}
+
+function seedIfEmpty() {
+  const count = db.prepare("SELECT COUNT(*) AS n FROM customers").get().n;
+  if (count > 0) return;
+  const csv = readFileSync(samplePath, "utf8");
+  const { vehicles } = vehiclesFromCsv(csv);
+  upsertVehicles(vehicles, "sample");
+  db.prepare("INSERT INTO campaigns (name, audience, status, sent_count, created_at) VALUES (?, ?, ?, 0, ?)").run(
+    "Service due reminders",
+    "due",
+    "draft",
+    nowIso()
+  );
+  db.prepare("INSERT INTO campaigns (name, audience, status, sent_count, created_at) VALUES (?, ?, ?, 0, ?)").run(
+    "Overdue service leak",
+    "overdue",
+    "draft",
+    nowIso()
+  );
+}
+
+function serveStatic(req, res, url) {
+  let path = url.pathname;
+  if (path === "/") path = "/index.html";
+  if (path.startsWith("/book/")) path = "/book.html";
+  const file = resolve(publicDir, `.${path}`);
+  if (!file.startsWith(publicDir) || !existsSync(file)) {
+    send(res, 404, "Not found");
+    return;
+  }
+  const body = readFileSync(file);
+  send(res, 200, body, { "Content-Type": MIME[extname(file)] || "application/octet-stream" });
+}
+
+async function handleApi(req, res, url) {
+  const { pathname } = url;
+
+  if (req.method === "GET" && pathname === "/api/health") {
+    send(res, 200, { ok: true });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/dashboard") {
+    send(res, 200, dashboardPayload(url.searchParams.get("filter") || "all"));
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/import/sample") {
+    const csv = readFileSync(samplePath, "utf8");
+    const { vehicles, skipped } = vehiclesFromCsv(csv);
+    upsertVehicles(vehicles, "sample");
+    send(res, 200, { imported: vehicles.length, skipped, source: "sample" });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/import/csv") {
+    const text = await readBody(req);
+    const { vehicles, skipped } = vehiclesFromCsv(text);
+    upsertVehicles(vehicles, "csv");
+    send(res, 200, { imported: vehicles.length, skipped, source: "csv" });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/insights/sync") {
+    const result = await fetchInsightsVehicles();
+    if (result.ok && result.vehicles.length) {
+      upsertVehicles(result.vehicles, "insights");
+      send(res, 200, { imported: result.vehicles.length, source: "insights", connections: result.status });
+      return;
+    }
+    send(res, 200, {
+      imported: 0,
+      source: "fallback",
+      fallback: true,
+      connections: result.status,
+      message: result.status.detail,
+    });
+    return;
+  }
+
+  if (req.method === "PATCH" && pathname === "/api/settings") {
+    const body = parseJson(await readBody(req));
+    ["dealership", "whatsappName", "reminderWindowDays", "serviceIntervalDays", "publicBaseUrl"].forEach((key) => {
+      if (body[key] != null && body[key] !== "") setSetting(key, body[key]);
+    });
+    send(res, 200, { settings: getSettings() });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/campaigns") {
+    const body = parseJson(await readBody(req));
+    const name = String(body.name || "Service reminders").trim();
+    const audience = ["due", "overdue", "all"].includes(body.audience) ? body.audience : "due";
+    const result = db
+      .prepare("INSERT INTO campaigns (name, audience, status, sent_count, created_at) VALUES (?, ?, 'draft', 0, ?)")
+      .run(name, audience, nowIso());
+    send(res, 200, { id: Number(result.lastInsertRowid) });
+    return;
+  }
+
+  const sendCampaign = pathname.match(/^\/api\/campaigns\/(\d+)\/send$/);
+  if (req.method === "POST" && sendCampaign) {
+    const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(Number(sendCampaign[1]));
+    if (!campaign) {
+      send(res, 404, { error: "Campaign not found" });
+      return;
+    }
+    const audience = campaign.audience === "all" ? "all" : campaign.audience;
+    const customers = listDue(audience === "all" ? "all" : audience)
+      .map((row) => db.prepare("SELECT * FROM customers WHERE id = ?").get(row.id))
+      .filter((row) => row && row.mobile);
+    let sent = 0;
+    for (const customer of customers) {
+      const result = await sendReminder(customer, campaign.id);
+      if (result.ok) sent += 1;
+    }
+    db.prepare("UPDATE campaigns SET status = 'sent', sent_count = ?, sent_at = ? WHERE id = ?").run(
+      sent,
+      nowIso(),
+      campaign.id
+    );
+    send(res, 200, { sent, mode: whatsappStatus().mode });
+    return;
+  }
+
+  const remindOne = pathname.match(/^\/api\/customers\/(\d+)\/remind$/);
+  if (req.method === "POST" && remindOne) {
+    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(remindOne[1]));
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const result = await sendReminder(customer);
+    send(res, 200, { result, bookingUrl: bookingUrl(ensureToken(customer.id)) });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/threads") {
+    send(res, 200, { threads: threadSummaries(), whatsapp: whatsappStatus() });
+    return;
+  }
+
+  const threadMatch = pathname.match(/^\/api\/threads\/(\d+)$/);
+  if (req.method === "GET" && threadMatch) {
+    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(threadMatch[1]));
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const messages = db.prepare("SELECT * FROM messages WHERE customer_id = ? ORDER BY id").all(customer.id);
+    const last = messages.length ? messages[messages.length - 1].id : 0;
+    db.prepare(
+      "INSERT INTO thread_reads (customer_id, last_read_id) VALUES (?, ?) ON CONFLICT(customer_id) DO UPDATE SET last_read_id = excluded.last_read_id"
+    ).run(customer.id, last);
+    send(res, 200, {
+      customer: decorateCustomer(customer),
+      messages: messages.map((message) => ({
+        id: message.id,
+        direction: message.direction,
+        body: message.body,
+        bookingToken: message.booking_token,
+        bookingUrl: message.booking_token ? bookingUrl(message.booking_token) : "",
+        status: message.status,
+        createdAt: message.created_at,
+      })),
+    });
+    return;
+  }
+
+  const replyMatch = pathname.match(/^\/api\/threads\/(\d+)\/reply$/);
+  if (req.method === "POST" && replyMatch) {
+    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(replyMatch[1]));
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const body = parseJson(await readBody(req));
+    const text = String(body.text || "").trim();
+    if (!text) {
+      send(res, 400, { error: "Reply text is required" });
+      return;
+    }
+    const token = body.includeBooking ? ensureToken(customer.id) : "";
+    const url = token ? bookingUrl(token) : "";
+    const outbound = token ? `${text} ${url}` : text;
+    const result = await sendWhatsApp({ mobile: customer.mobile, body: outbound, bookingUrl: url || undefined });
+    recordMessage({
+      customerId: customer.id,
+      direction: "out",
+      body: text,
+      bookingToken: token,
+      waId: result.waId,
+      status: result.status,
+    });
+    send(res, 200, { ok: result.ok, mode: result.mode, status: result.status });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/dev/inbound") {
+    if (whatsappStatus().live) {
+      send(res, 403, { error: "Local inbound simulation is only available in WhatsApp local mode." });
+      return;
+    }
+    const body = parseJson(await readBody(req));
+    const customer = body.customerId
+      ? db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(body.customerId))
+      : findCustomerByMobile(body.mobile);
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const text = String(body.text || "").trim();
+    if (!text) {
+      send(res, 400, { error: "Message text is required" });
+      return;
+    }
+    recordMessage({
+      customerId: customer.id,
+      direction: "in",
+      body: text,
+      status: "received",
+    });
+    send(res, 200, { ok: true });
+    return;
+  }
+
+  const bookMatch = pathname.match(/^\/api\/book\/([a-f0-9]+)$/);
+  if (bookMatch && req.method === "GET") {
+    const row = db.prepare("SELECT * FROM booking_tokens WHERE token = ?").get(bookMatch[1]);
+    if (!row) {
+      send(res, 404, { error: "Booking link is not valid" });
+      return;
+    }
+    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(row.customer_id);
+    send(res, 200, {
+      customer: decorateCustomer(customer),
+      dealership: getSetting("dealership"),
+      slots: openSlots(),
+      booking: bookingFor(customer.id),
+    });
+    return;
+  }
+
+  if (bookMatch && req.method === "POST") {
+    const row = db.prepare("SELECT * FROM booking_tokens WHERE token = ?").get(bookMatch[1]);
+    if (!row) {
+      send(res, 404, { error: "Booking link is not valid" });
+      return;
+    }
+    const body = parseJson(await readBody(req));
+    const date = String(body.date || "");
+    const time = String(body.time || "");
+    const slots = openSlots();
+    if (!slots.days.includes(date) || !slots.times.includes(time)) {
+      send(res, 400, { error: "Choose an available day and time" });
+      return;
+    }
+    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(row.customer_id);
+    const existing = bookingFor(customer.id);
+    if (existing) {
+      send(res, 409, { error: `Already booked for ${existing.slot_date} at ${existing.slot_time}` });
+      return;
+    }
+    db.prepare("INSERT INTO bookings (customer_id, slot_date, slot_time, status, created_at) VALUES (?, ?, ?, 'confirmed', ?)").run(
+      customer.id,
+      date,
+      time,
+      nowIso()
+    );
+    recordMessage({
+      customerId: customer.id,
+      direction: "in",
+      body: `Please book ${date} at ${time} for ${customer.registration || customer.chassis}.`,
+      bookingToken: bookMatch[1],
+      status: "received",
+    });
+    send(res, 200, { ok: true, date, time });
+    return;
+  }
+
+  const previewMatch = pathname.match(/^\/api\/customers\/(\d+)\/preview$/);
+  if (req.method === "GET" && previewMatch) {
+    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(previewMatch[1]));
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const token = ensureToken(customer.id);
+    send(res, 200, {
+      customer: decorateCustomer(customer),
+      body: reminderText(customer, token),
+      bookingUrl: bookingUrl(token),
+      token,
+      whatsappName: getSetting("whatsappName"),
+    });
+    return;
+  }
+
+  send(res, 404, { error: "Not found" });
+}
+
+seedIfEmpty();
+
+const server = createServer(async (req, res) => {
+  try {
+    const url = new URL(req.url, `http://${req.headers.host || "127.0.0.1"}`);
+
+    if (url.pathname === "/webhooks/whatsapp" && req.method === "GET") {
+      const challenge = verifyWebhook(url.searchParams);
+      if (challenge == null) {
+        send(res, 403, "Forbidden");
+        return;
+      }
+      send(res, 200, challenge);
+      return;
+    }
+
+    if (url.pathname === "/webhooks/whatsapp" && req.method === "POST") {
+      const payload = parseJson(await readBody(req));
+      parseInbound(payload).forEach((message) => {
+        const customer = findCustomerByMobile(message.mobile);
+        if (!customer) return;
+        recordMessage({
+          customerId: customer.id,
+          direction: "in",
+          body: message.text,
+          waId: message.waId,
+          status: "received",
+        });
+      });
+      send(res, 200, { ok: true });
+      return;
+    }
+
+    if (url.pathname.startsWith("/api/")) {
+      await handleApi(req, res, url);
+      return;
+    }
+
+    serveStatic(req, res, url);
+  } catch (error) {
+    send(res, 400, { error: error.message || "Request failed" });
+  }
+});
+
+server.listen(port, "0.0.0.0", () => {
+  console.log(`Service desk listening on http://127.0.0.1:${port}`);
+});

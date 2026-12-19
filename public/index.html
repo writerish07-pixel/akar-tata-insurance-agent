@@ -1,0 +1,201 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Akar Tata · Service desk</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <div class="mode-banner local" id="mode-banner" role="status">Loading service desk…</div>
+
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <p class="eyebrow">Akar Tata · PCBU</p>
+          <h1>Service desk</h1>
+          <p class="brand-sub">Workshop reminders</p>
+        </div>
+        <nav class="nav" aria-label="Service desk screens">
+          <a href="#admin" data-screen="admin" class="nav-link active">Admin dashboard</a>
+          <a href="#crm" data-screen="crm" class="nav-link">CRM WhatsApp inbox</a>
+          <a href="#customer" data-screen="customer" class="nav-link">Customer message</a>
+        </nav>
+        <div class="sidebar-foot">
+          <p>Connections</p>
+          <span class="pill warn" id="insights-pill">Insights · checking</span>
+          <span class="pill ok" id="whatsapp-pill">WhatsApp · checking</span>
+        </div>
+      </aside>
+
+      <main>
+        <section id="screen-admin" class="screen active" aria-labelledby="admin-title">
+          <header class="page-head">
+            <div>
+              <p class="eyebrow">Admin</p>
+              <h2 id="admin-title">Due customers and campaigns</h2>
+              <p class="lede" id="admin-lede">
+                Due list from the local database. Insights live fetch stays off unless the server is configured for it.
+              </p>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="btn secondary" data-goto="customer">Preview customer message</button>
+              <button type="button" class="btn" id="sync-insights">Sync customers</button>
+            </div>
+          </header>
+
+          <div class="stats">
+            <article class="stat"><p>Due soon</p><strong id="stat-due">0</strong><span>Service window</span></article>
+            <article class="stat"><p>Overdue</p><strong id="stat-overdue">0</strong><span>Service leak</span></article>
+            <article class="stat"><p>Campaigns sent</p><strong id="stat-campaigns">0</strong><span>WhatsApp</span></article>
+            <article class="stat"><p>Unread replies</p><strong id="stat-unread">0</strong><span>CRM inbox</span></article>
+          </div>
+
+          <div class="admin-grid">
+            <section class="panel" aria-labelledby="due-heading">
+              <div class="panel-head">
+                <h3 id="due-heading">Due customers</h3>
+                <div class="chips" role="tablist" aria-label="Due filters">
+                  <button type="button" class="chip active" data-due="all">All</button>
+                  <button type="button" class="chip" data-due="due">Due soon</button>
+                  <button type="button" class="chip" data-due="overdue">Overdue</button>
+                  <button type="button" class="chip" data-due="booked">Booked</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Vehicle</th>
+                      <th>Due</th>
+                      <th>Last reminder</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="due-body"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <div class="stack">
+              <section class="panel" aria-labelledby="campaign-heading">
+                <div class="panel-head">
+                  <h3 id="campaign-heading">Reminder campaigns</h3>
+                  <button type="button" class="btn ghost small" id="new-campaign">New campaign</button>
+                </div>
+                <ul class="campaigns" id="campaign-list"></ul>
+              </section>
+
+              <section class="panel" aria-labelledby="settings-heading">
+                <div class="panel-head">
+                  <h3 id="settings-heading">Connection and settings</h3>
+                </div>
+                <form class="settings" id="settings-form">
+                  <label>Dealership <input name="dealership" /></label>
+                  <label>WhatsApp display name <input name="whatsappName" /></label>
+                  <label>Reminder window (days) <input name="reminderWindowDays" type="number" min="1" /></label>
+                  <label>Service interval (days) <input name="serviceIntervalDays" type="number" min="30" /></label>
+                  <label>Public booking base URL <input name="publicBaseUrl" /></label>
+                  <label>Tata Insights <input id="insights-status" readonly /></label>
+                </form>
+                <div class="settings-actions">
+                  <button type="submit" form="settings-form" class="btn small">Save settings</button>
+                  <button type="button" class="btn ghost small" id="load-sample">Load sample data</button>
+                  <label class="file-btn">Upload CSV <input id="csv-file" type="file" accept=".csv,text/csv" /></label>
+                </div>
+                <p class="hint" id="settings-hint">
+                  Portal passwords and WhatsApp tokens stay in server environment variables. They are never shown here.
+                </p>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <section id="screen-crm" class="screen" aria-labelledby="crm-title">
+          <header class="page-head compact">
+            <div>
+              <p class="eyebrow">CRM</p>
+              <h2 id="crm-title">WhatsApp inbox</h2>
+              <p class="lede">Outbound reminders and inbound customer replies.</p>
+            </div>
+          </header>
+
+          <div class="inbox">
+            <aside class="thread-list" aria-label="Conversations">
+              <div class="thread-tools">
+                <input id="thread-search" type="search" placeholder="Search name or mobile" />
+                <div class="chips">
+                  <button type="button" class="chip active" data-thread-filter="all">All</button>
+                  <button type="button" class="chip" data-thread-filter="inbound">Inbound</button>
+                  <button type="button" class="chip" data-thread-filter="outbound">Outbound</button>
+                </div>
+              </div>
+              <div id="threads"></div>
+            </aside>
+
+            <section class="thread-pane" aria-live="polite">
+              <header class="thread-head" id="thread-head"><h3>No conversation yet</h3><p>Send a reminder to start a thread.</p></header>
+              <div class="messages" id="messages"></div>
+              <form class="composer" id="composer">
+                <label class="sr-only" for="reply">Reply</label>
+                <textarea id="reply" rows="2" placeholder="Write a reply…"></textarea>
+                <div class="composer-row">
+                  <button type="button" class="btn ghost small" id="insert-booking">Add Booking button</button>
+                  <button type="button" class="btn ghost small hidden" id="simulate-inbound">Simulate customer reply</button>
+                  <button type="submit" class="btn">Send reply</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        </section>
+
+        <section id="screen-customer" class="screen" aria-labelledby="customer-title">
+          <header class="page-head compact">
+            <div>
+              <p class="eyebrow">Customer view</p>
+              <h2 id="customer-title">WhatsApp reminder preview</h2>
+              <p class="lede">Every reminder includes a Booking button that opens the customer slot page.</p>
+            </div>
+          </header>
+
+          <div class="customer-layout">
+            <section class="panel copy-panel">
+              <h3>Template</h3>
+              <p>The Booking button opens a real booking page for this customer. Confirmed slots are stored in the database.</p>
+              <dl class="meta" id="preview-meta"></dl>
+              <div class="inline-actions">
+                <button type="button" class="btn" id="send-preview">Send this reminder</button>
+                <a class="btn ghost" id="open-booking" href="#" target="_blank" rel="noreferrer">Open booking page</a>
+              </div>
+            </section>
+
+            <div class="phone" aria-label="Customer WhatsApp preview">
+              <div class="phone-notch"></div>
+              <div class="wa-head">
+                <span class="wa-back">‹</span>
+                <div>
+                  <strong id="preview-from">Akar Tata Service</strong>
+                  <span>Business account</span>
+                </div>
+              </div>
+              <div class="wa-body">
+                <p class="wa-day">Today</p>
+                <div class="wa-bubble out">
+                  <p id="preview-body">Select a due customer to preview the reminder.</p>
+                  <button type="button" class="wa-cta" id="booking-btn">Booking</button>
+                  <time>Now</time>
+                </div>
+              </div>
+              <div class="wa-compose"><span>Message</span></div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast hidden" id="toast" role="status"></div>
+    <script src="/app.js"></script>
+  </body>
+</html>
