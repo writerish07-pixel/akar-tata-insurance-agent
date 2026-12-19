@@ -23,3 +23,7 @@ coverage/
 data/*.sqlite
 data/*.sqlite-*
 data/*.db
+
+# Office connector local state
+connector/node_modules/
+connector/package-lock.json

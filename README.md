@@ -29,6 +29,8 @@ After admin sign-in, paste the Tata Insights JWT in **Connection and settings**.
 
 Admin then sets **From date** and **To date** and clicks **Sync customers**. The server opens the Insights portal at `https://insights.inservices.pv.tatamotors/analytics/saw.dll?PortalGo`, follows **PCBU Service > Service Marketing > Next Service Type Report**, fills **Next Service Date Between** with that period, and loads the customers whose service is due in the selected dates. If the portal cannot be reached from the server, the sync shows a clear failure and CSV or Excel upload still works. This app does not store a Tata password.
 
+When Railway cannot open Insights, use the office PC connector. The admin creates an upload key in **Office PC connector**, then the office PC uploads the Next Service Type Report. See [`connector/README.md`](connector/README.md). Tata login stays on that PC.
+
 On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
 
 - **Dashboard:** due customers, reminder campaigns, CSV or Excel import, connection settings
@@ -62,6 +64,8 @@ When live fetch is blocked, export this Insights report on a dealership PC:
 
 - Path: PCBU Service > Service Marketing > Next Service Type Report
 - Filter: Next Service Date Between, then OK
+
+Install the office connector from [`connector/README.md`](connector/README.md). Sign in to Insights yourself, download the CSV or Excel file, and let the connector upload it with the admin upload key. Assisted download is optional. If it cannot finish, download the file yourself and upload it in the connector.
 
 Older Service Marketing reports can still be uploaded:
 

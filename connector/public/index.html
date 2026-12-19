@@ -1,0 +1,62 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Akar Tata · Office Insights connector</title>
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body>
+    <main class="card">
+      <p class="eyebrow">Akar Tata · PCBU</p>
+      <h1>Office Insights connector</h1>
+      <p class="lede">
+        This program runs on the office PC that can already open Insights. You sign in to Tata yourself. Tata passwords stay in that browser. This page only uploads the downloaded report to the service desk.
+      </p>
+
+      <section>
+        <h2>1. Connect to the service desk</h2>
+        <label>Railway app URL <input id="railway-url" /></label>
+        <label>Upload key from admin <input id="upload-key" type="password" autocomplete="off" placeholder="Paste the key shown once in Connection and settings" /></label>
+        <p class="hint" id="key-hint">No upload key saved on this PC yet.</p>
+        <div class="actions">
+          <button type="button" class="btn" id="save-settings">Save settings</button>
+          <button type="button" class="btn ghost" id="test-key">Test upload key</button>
+          <button type="button" class="btn ghost" id="clear-key">Remove key</button>
+        </div>
+      </section>
+
+      <section>
+        <h2>2. Next Service Date</h2>
+        <p class="hint">Report: PCBU Service &gt; Service Marketing &gt; Next Service Type Report. Filter: Next Service Date Between.</p>
+        <div class="dates">
+          <label>From date <input id="from-date" type="date" /></label>
+          <label>To date <input id="to-date" type="date" /></label>
+        </div>
+      </section>
+
+      <section>
+        <h2>3. Get the report</h2>
+        <p class="hint" id="download-hint">
+          Open Insights, sign in yourself, download the CSV or Excel file, then choose it below. Assisted download is optional and uses a browser window on this PC.
+        </p>
+        <div class="actions">
+          <button type="button" class="btn" id="open-insights">Open Insights</button>
+          <button type="button" class="btn ghost" id="download-report">Try assisted download</button>
+          <label class="file-btn">Choose downloaded CSV or Excel <input id="report-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
+        </div>
+        <p class="hint" id="file-hint">No file selected yet.</p>
+      </section>
+
+      <section>
+        <h2>4. Upload</h2>
+        <div class="actions">
+          <button type="button" class="btn" id="upload-report">Upload to service desk</button>
+        </div>
+      </section>
+
+      <p class="status" id="status">Loading connector…</p>
+    </main>
+    <script src="/app.js"></script>
+  </body>
+</html>

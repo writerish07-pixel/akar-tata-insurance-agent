@@ -128,6 +128,8 @@ async function loadDashboard() {
   document.getElementById("insights-status").value = data.connections.insights.detail;
   document.getElementById("simulate-inbound").classList.toggle("hidden", data.connections.whatsapp.mode !== "local");
   document.getElementById("tata-jwt-field").classList.toggle("hidden", data.user.role !== "admin");
+  document.getElementById("upload-keys-panel").classList.toggle("hidden", data.user.role !== "admin");
+  if (data.user.role === "admin") await loadUploadKeys();
   document.getElementById("insights-from-field").classList.toggle("hidden", data.user.role !== "admin");
   document.getElementById("insights-to-field").classList.toggle("hidden", data.user.role !== "admin");
   document.getElementById("settings-from-field").classList.toggle("hidden", data.user.role !== "admin");
@@ -135,7 +137,7 @@ async function loadDashboard() {
   fillDateInputs(data.connections.insights.fromDate, data.connections.insights.toDate);
   document.getElementById("settings-hint").textContent =
     data.user.role === "admin"
-      ? "Set From date and To date, then Sync customers. The saved Tata JWT is used to fill Next Service Date Between on PCBU Service > Service Marketing > Next Service Type Report. If the portal cannot be reached, upload a CSV or Excel file. The saved token is stored on the server and is never shown back."
+      ? "Set From date and To date, then Sync customers. If Railway cannot reach Insights, create an upload key below and use the office PC connector to upload the Next Service Type Report. CSV or Excel upload on this page still works."
       : "Upload a CSV or Excel file with the same customer columns. WhatsApp tokens stay in server environment variables.";
 
   const form = document.getElementById("settings-form");
@@ -309,6 +311,62 @@ document.getElementById("csv-file").addEventListener("change", async (event) => 
   showToast(`Imported ${result.imported} vehicles from ${result.source === "xlsx" ? "Excel" : "CSV"}.`);
   event.target.value = "";
   await loadDashboard();
+});
+
+async function loadUploadKeys() {
+  const data = await api("/api/upload-keys");
+  const list = document.getElementById("upload-key-list");
+  if (!data.keys.length) {
+    list.innerHTML = "<li class=\"muted\">No upload keys yet.</li>";
+    return;
+  }
+  list.innerHTML = data.keys
+    .map(
+      (key) => `<li>
+        <strong>${escapeHtml(key.label)}</strong>
+        <span>${escapeHtml(key.prefix)}… · ${key.revoked ? "Revoked" : "Active"}</span>
+        <span class="muted">${key.lastUsedAt ? `Last used ${escapeHtml(key.lastUsedAt.slice(0, 16).replace("T", " "))}` : "Not used yet"}</span>
+        ${key.revoked ? "" : `<button type="button" class="btn ghost small" data-revoke-key="${key.id}">Revoke</button>`}
+      </li>`
+    )
+    .join("");
+}
+
+document.getElementById("upload-key-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const result = await api("/api/upload-keys", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ label: form.label.value.trim() || "Office PC" }),
+  });
+  form.reset();
+  const box = document.getElementById("new-upload-key-box");
+  const field = document.getElementById("new-upload-key");
+  field.value = result.key.key;
+  box.classList.remove("hidden");
+  showToast("Upload key created. Copy it into the office connector.");
+  await loadUploadKeys();
+});
+
+document.getElementById("copy-upload-key").addEventListener("click", async () => {
+  const value = document.getElementById("new-upload-key").value;
+  if (!value) return;
+  try {
+    await navigator.clipboard.writeText(value);
+    showToast("Upload key copied.");
+  } catch {
+    document.getElementById("new-upload-key").select();
+    showToast("Select the key and copy it.");
+  }
+});
+
+document.getElementById("upload-key-list").addEventListener("click", async (event) => {
+  const btn = event.target.closest("[data-revoke-key]");
+  if (!btn) return;
+  await api(`/api/upload-keys/${btn.dataset.revokeKey}/revoke`, { method: "POST" });
+  showToast("Upload key revoked.");
+  await loadUploadKeys();
 });
 
 async function loadUsers() {
