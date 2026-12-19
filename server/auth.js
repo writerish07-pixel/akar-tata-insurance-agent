@@ -114,18 +114,13 @@ export function currentUser(req) {
   return userFromJwt(token);
 }
 
-export function authenticateLogin({ userId, password, token }) {
+export function authenticateLogin({ userId, password }) {
   const loginId = String(userId || "").trim();
   const secret = String(password || "");
-  if (loginId && secret) {
-    const user = findUserByLogin(loginId);
-    if (user && user.active && verifyPassword(secret, user.password_hash)) {
-      return { user, method: "password" };
-    }
-  }
-  const jwtUser = userFromJwt(token || secret);
-  if (jwtUser && (!loginId || jwtUser.user_id === loginId)) {
-    return { user: jwtUser, method: "jwt" };
+  if (!loginId || !secret) return null;
+  const user = findUserByLogin(loginId);
+  if (user && user.active && verifyPassword(secret, user.password_hash)) {
+    return { user, method: "password" };
   }
   return null;
 }

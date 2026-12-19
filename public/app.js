@@ -95,6 +95,11 @@ async function loadDashboard() {
   document.getElementById("whatsapp-pill").textContent = `WhatsApp · ${data.connections.whatsapp.mode}`;
   document.getElementById("insights-status").value = data.connections.insights.detail;
   document.getElementById("simulate-inbound").classList.toggle("hidden", data.connections.whatsapp.mode !== "local");
+  document.getElementById("tata-jwt-field").classList.toggle("hidden", data.user.role !== "admin");
+  document.getElementById("settings-hint").textContent =
+    data.user.role === "admin"
+      ? "Upload a CSV or Excel file with the same customer columns. Paste the Tata JWT in Tata Insights JWT to save it for customer fetch. The saved token is stored on the server and is never shown back. WhatsApp tokens stay in server environment variables."
+      : "Upload a CSV or Excel file with the same customer columns. WhatsApp tokens stay in server environment variables.";
 
   const form = document.getElementById("settings-form");
   form.dealership.value = data.settings.dealership || "";
@@ -102,6 +107,12 @@ async function loadDashboard() {
   form.reminderWindowDays.value = data.settings.reminderWindowDays || "30";
   form.serviceIntervalDays.value = data.settings.serviceIntervalDays || "180";
   form.publicBaseUrl.value = data.settings.publicBaseUrl || "";
+  if (form.insightsToken) {
+    form.insightsToken.value = "";
+    form.insightsToken.placeholder = data.connections.insights.tokenSet
+      ? "Saved. Paste a new token to replace it."
+      : "Paste the Tata JWT. The saved token is not shown again.";
+  }
 
   document.getElementById("due-body").innerHTML = data.customers
     .map(
@@ -335,6 +346,7 @@ document.getElementById("settings-form").addEventListener("submit", async (event
       reminderWindowDays: form.reminderWindowDays.value,
       serviceIntervalDays: form.serviceIntervalDays.value,
       publicBaseUrl: form.publicBaseUrl.value,
+      insightsToken: form.insightsToken ? form.insightsToken.value.trim() : "",
     }),
   });
   showToast("Settings saved.");

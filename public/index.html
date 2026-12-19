@@ -102,6 +102,15 @@
                   <label>Service interval (days) <input name="serviceIntervalDays" type="number" min="30" /></label>
                   <label>Public booking base URL <input name="publicBaseUrl" /></label>
                   <label>Tata Insights <input id="insights-status" readonly /></label>
+                  <label class="admin-only hidden" id="tata-jwt-field">
+                    Tata Insights JWT
+                    <input
+                      name="insightsToken"
+                      type="password"
+                      autocomplete="off"
+                      placeholder="Paste the Tata JWT. The saved token is not shown again."
+                    />
+                  </label>
                 </form>
                 <div class="settings-actions">
                   <button type="submit" form="settings-form" class="btn small">Save settings</button>
@@ -109,7 +118,7 @@
                   <label class="file-btn">Upload CSV or Excel <input id="csv-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
                 </div>
                 <p class="hint" id="settings-hint">
-                  Upload a CSV or Excel file with the same customer columns. Portal passwords and WhatsApp tokens stay in server environment variables. They are never shown here.
+                  Upload a CSV or Excel file with the same customer columns. WhatsApp tokens stay in server environment variables.
                 </p>
               </section>
             </div>
