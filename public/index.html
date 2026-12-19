@@ -63,6 +63,13 @@
             <article class="stat"><p>Unread replies</p><strong id="stat-unread">0</strong><span>CRM inbox</span></article>
           </div>
 
+          <div class="stats booking-stats">
+            <article class="stat"><p>Booked</p><strong id="stat-booked">0</strong><span>Slots held</span></article>
+            <article class="stat"><p>Confirmed</p><strong id="stat-confirmed">0</strong><span>Staff confirmed</span></article>
+            <article class="stat"><p>Waiting</p><strong id="stat-waiting">0</strong><span>Arrival</span></article>
+            <article class="stat"><p>Arrived</p><strong id="stat-arrived">0</strong><span id="stat-not-arrived">0 not arrived</span></article>
+          </div>
+
           <div class="admin-grid">
             <section class="panel" aria-labelledby="due-heading">
               <div class="panel-head">
@@ -72,6 +79,7 @@
                   <button type="button" class="chip" data-due="due">Due soon</button>
                   <button type="button" class="chip" data-due="overdue">Overdue</button>
                   <button type="button" class="chip" data-due="booked">Booked</button>
+                  <button type="button" class="chip" data-due="confirmed">Confirmed</button>
                 </div>
               </div>
               <div class="table-wrap">
@@ -81,7 +89,7 @@
                       <th>Customer</th>
                       <th>Vehicle</th>
                       <th>Due</th>
-                      <th>Last reminder</th>
+                      <th>Booking</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -169,7 +177,7 @@
             <div>
               <p class="eyebrow">CRM</p>
               <h2 id="crm-title">WhatsApp inbox</h2>
-              <p class="lede">Outbound reminders and inbound customer replies.</p>
+              <p class="lede">Outbound reminders, booking requests, and staff confirmation.</p>
             </div>
           </header>
 
@@ -188,6 +196,7 @@
 
             <section class="thread-pane" aria-live="polite">
               <header class="thread-head" id="thread-head"><h3>No conversation yet</h3><p>Send a reminder to start a thread.</p></header>
+              <div class="booking-bar hidden" id="booking-bar"></div>
               <div class="messages" id="messages"></div>
               <form class="composer" id="composer">
                 <label class="sr-only" for="reply">Reply</label>

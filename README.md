@@ -33,10 +33,14 @@ When Railway cannot open Insights, use the office PC connector. The admin create
 
 On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
 
-- **Dashboard:** due customers, reminder campaigns, CSV or Excel import, connection settings
+- **Dashboard:** due customers, booked and confirmed slots, arrival status, reminder campaigns, CSV or Excel import, connection settings
 - **Users:** admin creates user ids and passwords, resets passwords, and disables staff accounts
-- **CRM:** outbound reminders, inbound replies, staff replies
+- **CRM:** outbound reminders, inbound replies, staff replies, and booking confirmation
 - **Customer:** `/book/<token>` slot booking from the WhatsApp Booking button
+
+When a customer books a slot, the CRM inbox records that booking. Staff open the thread and click **Confirm booking**. The customer then gets a confirmation message. If Botspace or WhatsApp is not live, that message is recorded in the inbox in local mode.
+
+Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not arrived**. The dashboard shows booked, confirmed, and arrival status.
 
 WhatsApp runs in **local mode** until Botspace credentials are set on the server. Local mode records messages in the database so the CRM still works.
 

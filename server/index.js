@@ -120,10 +120,26 @@ function upsertVehicles(ownerId, vehicles, source) {
   });
 }
 
+const ARRIVAL_STATUSES = ["waiting", "arrived", "not_arrived"];
+
 function bookingFor(customerId) {
   return db
-    .prepare("SELECT * FROM bookings WHERE customer_id = ? AND status = 'confirmed' ORDER BY id DESC LIMIT 1")
+    .prepare(
+      "SELECT * FROM bookings WHERE customer_id = ? AND status IN ('booked', 'confirmed') ORDER BY id DESC LIMIT 1"
+    )
     .get(customerId);
+}
+
+function publicBooking(booking) {
+  if (!booking) return null;
+  return {
+    id: booking.id,
+    date: booking.slot_date,
+    time: booking.slot_time,
+    status: booking.status,
+    arrival: booking.arrival || "waiting",
+    confirmedAt: booking.confirmed_at || "",
+  };
 }
 
 function lastMessage(customerId) {
@@ -146,7 +162,8 @@ function decorateCustomer(customer) {
   const booking = bookingFor(customer.id);
   const last = lastMessage(customer.id);
   let status = "later";
-  if (booking) status = "booked";
+  if (booking && booking.status === "confirmed") status = "confirmed";
+  else if (booking) status = "booked";
   else if (delta != null && delta < 0) status = "overdue";
   else if (delta != null && delta <= windowDays) status = "due";
 
@@ -161,9 +178,7 @@ function decorateCustomer(customer) {
     nextService: customer.next_service,
     dueDate,
     status,
-    booking: booking
-      ? { date: booking.slot_date, time: booking.slot_time, status: booking.status }
-      : null,
+    booking: publicBooking(booking),
     lastReminder: last
       ? `${last.direction === "out" ? "WhatsApp" : "Reply"} · ${last.created_at.slice(0, 10)}`
       : "Not sent",
@@ -178,7 +193,8 @@ function ownedCustomer(user, customerId) {
 function listDue(ownerId, filter = "all") {
   const rows = db.prepare("SELECT * FROM customers WHERE owner_id = ? ORDER BY name").all(ownerId).map(decorateCustomer);
   const visible = rows.filter((row) => row.status !== "later" || filter === "all-vehicles");
-  if (filter === "all") return visible.filter((row) => ["due", "overdue", "booked"].includes(row.status));
+  if (filter === "all") return visible.filter((row) => ["due", "overdue", "booked", "confirmed"].includes(row.status));
+  if (filter === "booked") return visible.filter((row) => row.booking);
   return visible.filter((row) => row.status === filter);
 }
 
@@ -284,6 +300,7 @@ function threadSummaries(ownerId) {
         lastDir: last && last.direction === "in" ? "inbound" : "outbound",
         unread: unreadCount(customer.id),
         lastAt: last ? last.created_at : "",
+        booking: publicBooking(bookingFor(customer.id)),
       };
     })
     .sort((a, b) => String(b.lastAt).localeCompare(String(a.lastAt)));
@@ -314,6 +331,11 @@ function dashboardPayload(user, filter) {
       overdue: allDue.filter((row) => row.status === "overdue").length,
       campaignsLive: campaigns.filter((row) => row.status === "sent" || row.status === "live").length,
       unread,
+      booked: allDue.filter((row) => row.booking).length,
+      confirmed: allDue.filter((row) => row.booking && row.booking.status === "confirmed").length,
+      arrived: allDue.filter((row) => row.booking && row.booking.arrival === "arrived").length,
+      waiting: allDue.filter((row) => row.booking && row.booking.arrival === "waiting").length,
+      notArrived: allDue.filter((row) => row.booking && row.booking.arrival === "not_arrived").length,
     },
     customers: due,
     campaigns,
@@ -457,7 +479,12 @@ async function handleApi(req, res, url) {
       customer: decorateCustomer(customer),
       dealership: getUserSettings(customer.owner_id).dealership,
       slots: openSlots(),
-      booking: bookingFor(customer.id),
+      booking: (() => {
+        const booking = bookingFor(customer.id);
+        return booking
+          ? { ...booking, date: booking.slot_date, time: booking.slot_time, arrival: booking.arrival || "waiting" }
+          : null;
+      })(),
     });
     return;
   }
@@ -482,12 +509,9 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: `Already booked for ${existing.slot_date} at ${existing.slot_time}` });
       return;
     }
-    db.prepare("INSERT INTO bookings (customer_id, slot_date, slot_time, status, created_at) VALUES (?, ?, ?, 'confirmed', ?)").run(
-      customer.id,
-      date,
-      time,
-      nowIso()
-    );
+    db.prepare(
+      "INSERT INTO bookings (customer_id, slot_date, slot_time, status, arrival, created_at) VALUES (?, ?, ?, 'booked', 'waiting', ?)"
+    ).run(customer.id, date, time, nowIso());
     recordMessage({
       customerId: customer.id,
       direction: "in",
@@ -495,7 +519,7 @@ async function handleApi(req, res, url) {
       bookingToken: bookMatch[1],
       status: "received",
     });
-    send(res, 200, { ok: true, date, time });
+    send(res, 200, { ok: true, date, time, status: "booked", arrival: "waiting" });
     return;
   }
 
@@ -708,6 +732,68 @@ async function handleApi(req, res, url) {
       campaign.id
     );
     send(res, 200, { sent, mode: whatsappStatus().mode });
+    return;
+  }
+
+  const confirmBooking = pathname.match(/^\/api\/customers\/(\d+)\/confirm-booking$/);
+  if (req.method === "POST" && confirmBooking) {
+    const customer = ownedCustomer(user, confirmBooking[1]);
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const booking = bookingFor(customer.id);
+    if (!booking) {
+      send(res, 404, { error: "This customer has no booking to confirm" });
+      return;
+    }
+    if (booking.status === "confirmed") {
+      send(res, 409, { error: "This booking is already confirmed" });
+      return;
+    }
+    const stamp = nowIso();
+    db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(stamp, booking.id);
+    const settings = getUserSettings(customer.owner_id);
+    const first = String(customer.name || "there").split(" ")[0];
+    const body = `Namaste ${first}, your service booking at ${settings.dealership} is confirmed for ${booking.slot_date} at ${booking.slot_time}. See you then.`;
+    const result = await sendWhatsApp({ mobile: customer.mobile, body });
+    recordMessage({
+      customerId: customer.id,
+      direction: "out",
+      body,
+      waId: result.waId,
+      status: result.status,
+    });
+    send(res, 200, {
+      ok: result.ok,
+      mode: result.mode,
+      status: result.status,
+      booking: publicBooking(bookingFor(customer.id)),
+      customer: decorateCustomer(customer),
+    });
+    return;
+  }
+
+  const arrivalMatch = pathname.match(/^\/api\/customers\/(\d+)\/arrival$/);
+  if (req.method === "POST" && arrivalMatch) {
+    const customer = ownedCustomer(user, arrivalMatch[1]);
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const booking = bookingFor(customer.id);
+    if (!booking) {
+      send(res, 404, { error: "This customer has no booked slot" });
+      return;
+    }
+    const body = parseJson(await readBody(req));
+    const arrival = String(body.arrival || "");
+    if (!ARRIVAL_STATUSES.includes(arrival)) {
+      send(res, 400, { error: "Arrival must be arrived, not_arrived, or waiting" });
+      return;
+    }
+    db.prepare("UPDATE bookings SET arrival = ? WHERE id = ?").run(arrival, booking.id);
+    send(res, 200, { ok: true, booking: publicBooking(bookingFor(customer.id)), customer: decorateCustomer(customer) });
     return;
   }
 
