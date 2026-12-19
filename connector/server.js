@@ -100,7 +100,10 @@ async function handleLocal(req, res, url) {
   }
 
   if (req.method === "POST" && url.pathname === "/local/test-key") {
+    const body = parseJson(await readBodyBuffer(req));
+    if (body.railwayUrl != null || body.uploadKey != null) saveConfig(body);
     const config = loadConfig();
+    lastStatus = "Checking upload key...";
     const result = await testUploadKey(config);
     lastStatus = `Upload key accepted for ${result.userId}.`;
     send(res, 200, { ok: true, userId: result.userId, status: lastStatus });

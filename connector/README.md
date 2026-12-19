@@ -27,8 +27,8 @@ Then open [http://127.0.0.1:3847](http://127.0.0.1:3847).
 
 ## Use on the office PC
 
-1. Paste the Railway URL and upload key, then **Save settings**.
-2. Click **Test upload key**.
+1. Paste the Railway URL and upload key.
+2. Click **Test upload key**. The connector saves those values and shows the result under the buttons. **Save settings** still works if you want to save without testing.
 3. Set **From date** and **To date**.
 4. Click **Open Insights**. Sign in yourself.
 5. Open **PCBU Service > Service Marketing > Next Service Type Report**.
