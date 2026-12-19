@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Book service · Akar Tata</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="book-page">
+    <section class="book-card">
+      <p class="eyebrow">Akar Tata workshop</p>
+      <h1>Book service</h1>
+      <p id="book-meta" class="muted">Loading booking link…</p>
+      <p class="sheet-label">Preferred day</p>
+      <div class="slots" id="day-slots"></div>
+      <p class="sheet-label">Time</p>
+      <div class="slots" id="time-slots"></div>
+      <button type="button" class="btn wide" id="confirm-booking" disabled>Confirm booking</button>
+      <p class="hint" id="book-status"></p>
+    </section>
+    <script src="/book.js"></script>
+  </body>
+</html>
