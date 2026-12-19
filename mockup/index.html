@@ -1,0 +1,272 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Akar Tata · Service reminder mockup</title>
+    <link rel="icon" href="../favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <div class="mock-banner" role="status">
+      Visual mockup only · Sample data · No Tata Insights login · No WhatsApp is sent
+    </div>
+
+    <div class="app">
+      <aside class="sidebar">
+        <div class="brand">
+          <p class="eyebrow">Akar Tata · PCBU</p>
+          <h1>Service desk</h1>
+          <p class="brand-sub">Workshop reminders</p>
+        </div>
+        <nav class="nav" aria-label="Mockup screens">
+          <a href="#admin" data-screen="admin" class="nav-link active">Admin dashboard</a>
+          <a href="#crm" data-screen="crm" class="nav-link">CRM WhatsApp inbox</a>
+          <a href="#customer" data-screen="customer" class="nav-link">Customer message</a>
+        </nav>
+        <div class="sidebar-foot">
+          <p>Mock connections</p>
+          <span class="pill warn">Insights · sample feed</span>
+          <span class="pill ok">WhatsApp · demo line</span>
+        </div>
+      </aside>
+
+      <main>
+        <!-- ADMIN -->
+        <section id="screen-admin" class="screen active" aria-labelledby="admin-title">
+          <header class="page-head">
+            <div>
+              <p class="eyebrow">Admin</p>
+              <h2 id="admin-title">Due customers and campaigns</h2>
+              <p class="lede">
+                Sample workshop list for 19 Dec 2026. Fetch from Tata Insights is not
+                connected; these rows stand in for a future login or token pull.
+              </p>
+            </div>
+            <div class="head-actions">
+              <button type="button" class="btn secondary" data-goto="customer">Preview customer message</button>
+              <button type="button" class="btn" id="mock-sync">Refresh sample list</button>
+            </div>
+          </header>
+
+          <div class="stats">
+            <article class="stat">
+              <p>Due in 14 days</p>
+              <strong>8</strong>
+              <span>Service window</span>
+            </article>
+            <article class="stat">
+              <p>Overdue</p>
+              <strong>3</strong>
+              <span>Service leak</span>
+            </article>
+            <article class="stat">
+              <p>Campaigns live</p>
+              <strong>2</strong>
+              <span>WhatsApp templates</span>
+            </article>
+            <article class="stat">
+              <p>Unread replies</p>
+              <strong>4</strong>
+              <span>CRM inbox</span>
+            </article>
+          </div>
+
+          <div class="admin-grid">
+            <section class="panel" aria-labelledby="due-heading">
+              <div class="panel-head">
+                <h3 id="due-heading">Due customers</h3>
+                <div class="chips" role="tablist" aria-label="Due filters">
+                  <button type="button" class="chip active" data-due="all">All</button>
+                  <button type="button" class="chip" data-due="due">Due soon</button>
+                  <button type="button" class="chip" data-due="overdue">Overdue</button>
+                  <button type="button" class="chip" data-due="booked">Booked</button>
+                </div>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Vehicle</th>
+                      <th>Due</th>
+                      <th>Last reminder</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="due-body"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <div class="stack">
+              <section class="panel" aria-labelledby="campaign-heading">
+                <div class="panel-head">
+                  <h3 id="campaign-heading">Reminder campaigns</h3>
+                  <button type="button" class="btn ghost small" id="new-campaign">New campaign</button>
+                </div>
+                <ul class="campaigns" id="campaign-list"></ul>
+              </section>
+
+              <section class="panel" aria-labelledby="settings-heading">
+                <div class="panel-head">
+                  <h3 id="settings-heading">Connection and settings</h3>
+                </div>
+                <div class="settings">
+                  <label>
+                    Dealership
+                    <input type="text" value="Akar Tata, Pune" readonly />
+                  </label>
+                  <label>
+                    WhatsApp display name
+                    <input type="text" value="Akar Tata Service" readonly />
+                  </label>
+                  <label>
+                    Tata Insights
+                    <input type="text" value="Not connected · sample data" readonly />
+                  </label>
+                  <label>
+                    Insights auth (later)
+                    <input type="text" value="Not stored in this mockup" readonly />
+                  </label>
+                  <label>
+                    Reminder window
+                    <input type="text" value="14 days before due date" readonly />
+                  </label>
+                  <label>
+                    Booking link
+                    <input type="text" value="https://book.example/service" readonly />
+                  </label>
+                </div>
+                <p class="hint">
+                  Real credentials stay off this mockup. A later backend would hold
+                  the Insights session and WhatsApp Business token.
+                </p>
+              </section>
+            </div>
+          </div>
+        </section>
+
+        <!-- CRM -->
+        <section id="screen-crm" class="screen" aria-labelledby="crm-title">
+          <header class="page-head compact">
+            <div>
+              <p class="eyebrow">CRM</p>
+              <h2 id="crm-title">WhatsApp inbox</h2>
+              <p class="lede">All outbound reminders and inbound customer replies. Sample threads only.</p>
+            </div>
+          </header>
+
+          <div class="inbox">
+            <aside class="thread-list" aria-label="Conversations">
+              <div class="thread-tools">
+                <input id="thread-search" type="search" placeholder="Search name or mobile" />
+                <div class="chips">
+                  <button type="button" class="chip active" data-thread-filter="all">All</button>
+                  <button type="button" class="chip" data-thread-filter="inbound">Inbound</button>
+                  <button type="button" class="chip" data-thread-filter="outbound">Outbound</button>
+                </div>
+              </div>
+              <div id="threads"></div>
+            </aside>
+
+            <section class="thread-pane" aria-live="polite">
+              <header class="thread-head" id="thread-head"></header>
+              <div class="messages" id="messages"></div>
+              <form class="composer" id="composer">
+                <label class="sr-only" for="reply">Reply</label>
+                <textarea id="reply" rows="2" placeholder="Write a reply… (stays in this mockup)"></textarea>
+                <div class="composer-row">
+                  <button type="button" class="btn ghost small" id="insert-booking">Add Booking button</button>
+                  <button type="submit" class="btn">Send reply</button>
+                </div>
+              </form>
+            </section>
+          </div>
+        </section>
+
+        <!-- CUSTOMER -->
+        <section id="screen-customer" class="screen" aria-labelledby="customer-title">
+          <header class="page-head compact">
+            <div>
+              <p class="eyebrow">Customer view</p>
+              <h2 id="customer-title">WhatsApp reminder preview</h2>
+              <p class="lede">
+                How Anita Sharma would see the workshop message. The Booking button
+                opens a sample appointment picker. Nothing is sent.
+              </p>
+            </div>
+          </header>
+
+          <div class="customer-layout">
+            <section class="panel copy-panel">
+              <h3>Template</h3>
+              <p>
+                Every outbound service reminder includes a <strong>Booking</strong>
+                button so the customer can pick a workshop slot without calling.
+              </p>
+              <dl class="meta">
+                <div><dt>To</dt><dd>Anita Sharma · 98765 00001</dd></div>
+                <div><dt>Vehicle</dt><dd>Tata Nexon · MH12AB1001</dd></div>
+                <div><dt>Due</dt><dd>Service due 10 Jan 2027</dd></div>
+                <div><dt>From</dt><dd>Akar Tata Service</dd></div>
+              </dl>
+              <p class="hint">Tap Booking on the phone to walk through the sample flow.</p>
+            </section>
+
+            <div class="phone" aria-label="Customer WhatsApp preview">
+              <div class="phone-notch"></div>
+              <div class="wa-head">
+                <span class="wa-back">‹</span>
+                <div>
+                  <strong>Akar Tata Service</strong>
+                  <span>Business account</span>
+                </div>
+              </div>
+              <div class="wa-body" id="wa-body">
+                <p class="wa-day">Today</p>
+                <div class="wa-bubble out">
+                  <p>
+                    Namaste Anita, your Tata Nexon (MH12AB1001) is due for service
+                    around 10 Jan 2027. Book a slot at Akar Tata workshop, Pune.
+                  </p>
+                  <button type="button" class="wa-cta" id="booking-btn">Booking</button>
+                  <time>09:14</time>
+                </div>
+                <div class="wa-bubble in hidden" id="customer-reply">
+                  <p id="customer-reply-text"></p>
+                  <time>09:16</time>
+                </div>
+              </div>
+              <div class="wa-compose">
+                <span>Message</span>
+              </div>
+
+              <div class="sheet hidden" id="booking-sheet" role="dialog" aria-labelledby="sheet-title">
+                <h3 id="sheet-title">Book service</h3>
+                <p>MH12AB1001 · Nexon · Akar Tata, Pune</p>
+                <p class="sheet-label">Preferred day</p>
+                <div class="slots" id="day-slots">
+                  <button type="button" data-day="Sat 10 Jan">Sat 10 Jan</button>
+                  <button type="button" data-day="Mon 12 Jan">Mon 12 Jan</button>
+                  <button type="button" data-day="Tue 13 Jan">Tue 13 Jan</button>
+                </div>
+                <p class="sheet-label">Time</p>
+                <div class="slots" id="time-slots">
+                  <button type="button" data-time="09:30">09:30</button>
+                  <button type="button" data-time="11:00">11:00</button>
+                  <button type="button" data-time="15:30">15:30</button>
+                </div>
+                <button type="button" class="btn wide" id="confirm-booking" disabled>Confirm booking</button>
+                <button type="button" class="btn ghost wide" id="close-sheet">Cancel</button>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+    </div>
+
+    <div class="toast hidden" id="toast" role="status"></div>
+    <script src="app.js"></script>
+  </body>
+</html>
