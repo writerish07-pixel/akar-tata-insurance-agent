@@ -1,9 +1,19 @@
 const statusEl = document.getElementById("status");
+const connectStatusEl = document.getElementById("connect-status");
 const fileHint = document.getElementById("file-hint");
 const keyHint = document.getElementById("key-hint");
 
 function showStatus(text) {
   statusEl.textContent = text;
+  if (connectStatusEl) connectStatusEl.textContent = text;
+}
+
+function formSettings() {
+  return {
+    railwayUrl: document.getElementById("railway-url").value.trim(),
+    uploadKey: document.getElementById("upload-key").value.trim(),
+    ...dates(),
+  };
 }
 
 async function local(path, options = {}) {
@@ -41,11 +51,7 @@ document.getElementById("save-settings").addEventListener("click", async () => {
     const data = await local("/local/config", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        railwayUrl: document.getElementById("railway-url").value.trim(),
-        uploadKey: document.getElementById("upload-key").value.trim(),
-        ...dates(),
-      }),
+      body: JSON.stringify(formSettings()),
     });
     document.getElementById("upload-key").value = "";
     showStatus(data.status);
@@ -56,11 +62,26 @@ document.getElementById("save-settings").addEventListener("click", async () => {
 });
 
 document.getElementById("test-key").addEventListener("click", async () => {
+  const button = document.getElementById("test-key");
+  button.disabled = true;
+  showStatus("Checking upload key...");
   try {
+    await local("/local/config", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(formSettings()),
+    });
+    document.getElementById("upload-key").value = "";
     const data = await local("/local/test-key", { method: "POST" });
+    showStatus(data.status);
+    await refresh();
     showStatus(data.status);
   } catch (error) {
     showStatus(error.message);
+    await refresh().catch(() => {});
+    showStatus(error.message);
+  } finally {
+    button.disabled = false;
   }
 });
 

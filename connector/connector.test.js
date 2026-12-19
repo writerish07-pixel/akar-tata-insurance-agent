@@ -145,6 +145,14 @@ test("connector uploads a chosen CSV with the admin upload key", async () => {
         }),
       /CSV or Excel/
     );
+    await assert.rejects(
+      () =>
+        testUploadKey({
+          railwayUrl: `http://127.0.0.1:${port}`,
+          uploadKey: "",
+        }),
+      /Paste the upload key/
+    );
   } finally {
     await new Promise((resolve, reject) => server.close((error) => (error ? reject(error) : resolve())));
   }

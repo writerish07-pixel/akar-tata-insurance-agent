@@ -17,9 +17,20 @@ export function assertUploadFile(filename) {
 export async function testUploadKey({ railwayUrl, uploadKey }) {
   if (!railwayUrl) throw new Error("Enter the Railway app URL.");
   if (!uploadKey) throw new Error("Paste the upload key created by the admin.");
-  const response = await fetch(`${railwayUrl.replace(/\/$/, "")}/api/connector/status`, {
-    headers: { Authorization: `Bearer ${uploadKey}` },
-  });
+  let response;
+  try {
+    response = await fetch(`${railwayUrl.replace(/\/$/, "")}/api/connector/status`, {
+      headers: { Authorization: `Bearer ${uploadKey}` },
+      signal: AbortSignal.timeout(15000),
+    });
+  } catch (error) {
+    const timedOut = error && (error.name === "TimeoutError" || error.name === "AbortError");
+    throw new Error(
+      timedOut
+        ? "The service desk did not respond. Check the Railway app URL."
+        : `Could not reach the service desk (${error.message || "network error"}).`
+    );
+  }
   const data = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(data.error || `Upload key check failed (${response.status}).`);
   return data;

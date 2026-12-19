@@ -121,10 +121,15 @@ input {
 }
 
 .status {
-  margin-top: 1.1rem;
+  margin-top: 0.75rem;
   padding: 0.75rem 0.85rem;
   background: #f8fafc;
   border-radius: 10px;
+}
+
+#connect-status {
+  color: var(--ink);
+  font-weight: 600;
 }
 
 @media (max-width: 640px) {
