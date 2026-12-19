@@ -16,7 +16,7 @@ export function insightsStatus() {
       mode: "fallback",
       configured: false,
       live: false,
-      detail: "Not configured. Use CSV or sample data.",
+      detail: "Not configured. Use CSV, Excel, or sample data.",
     };
   }
   if (!liveEnabled()) {
@@ -24,7 +24,7 @@ export function insightsStatus() {
       mode: "configured",
       configured: true,
       live: false,
-      detail: "Insights credentials are present on the server. Live fetch is off; CSV or sample data is used.",
+      detail: "Insights credentials are present on the server. Live fetch is off; CSV, Excel, or sample data is used.",
     };
   }
   return {

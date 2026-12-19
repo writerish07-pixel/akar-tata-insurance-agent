@@ -138,14 +138,24 @@ function cell(row, mapping, field) {
   return index == null ? "" : String(row[index] || "").trim();
 }
 
-export function vehiclesFromCsv(text) {
-  const rows = parseCsv(text);
-  if (rows.length < 2) {
-    throw new Error("CSV needs a header row and at least one vehicle.");
+function dateCell(row, mapping, field) {
+  const raw = cell(row, mapping, field);
+  const parsed = parseDate(raw);
+  if (parsed) return toIso(parsed);
+  const serial = Number(raw);
+  if (Number.isFinite(serial) && serial > 20000 && serial < 80000) {
+    return toIso(new Date(Date.UTC(1899, 11, 30) + Math.round(serial) * 86400000));
+  }
+  return "";
+}
+
+export function vehiclesFromRows(rows, sourceLabel = "CSV") {
+  if (!rows || rows.length < 2) {
+    throw new Error(`${sourceLabel} needs a header row and at least one vehicle.`);
   }
   const mapping = autoMap(rows[0]);
   if (!mappingIsUsable(mapping)) {
-    throw new Error("CSV headers were not recognised. Need chassis or registration, plus a service or warranty date.");
+    throw new Error(`${sourceLabel} headers were not recognised. Need chassis or registration, plus a service or warranty date.`);
   }
   const vehicles = [];
   let skipped = 0;
@@ -161,11 +171,15 @@ export function vehiclesFromCsv(text) {
       name: cell(row, mapping, "customer") || "Unknown customer",
       mobile: cell(row, mapping, "mobile").replace(/\D/g, ""),
       model: cell(row, mapping, "model"),
-      warrantyEnd: toIso(parseDate(cell(row, mapping, "warrantyEnd"))),
-      lastService: toIso(parseDate(cell(row, mapping, "lastService"))),
-      extendedEnd: toIso(parseDate(cell(row, mapping, "extendedEnd"))),
-      nextService: toIso(parseDate(cell(row, mapping, "nextService"))),
+      warrantyEnd: dateCell(row, mapping, "warrantyEnd"),
+      lastService: dateCell(row, mapping, "lastService"),
+      extendedEnd: dateCell(row, mapping, "extendedEnd"),
+      nextService: dateCell(row, mapping, "nextService"),
     });
   });
   return { vehicles, skipped };
+}
+
+export function vehiclesFromCsv(text) {
+  return vehiclesFromRows(parseCsv(text), "CSV");
 }

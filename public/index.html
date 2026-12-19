@@ -18,11 +18,14 @@
           <p class="brand-sub">Workshop reminders</p>
         </div>
         <nav class="nav" aria-label="Service desk screens">
-          <a href="#admin" data-screen="admin" class="nav-link active">Admin dashboard</a>
+          <a href="#admin" data-screen="admin" class="nav-link active">My dashboard</a>
           <a href="#crm" data-screen="crm" class="nav-link">CRM WhatsApp inbox</a>
           <a href="#customer" data-screen="customer" class="nav-link">Customer message</a>
+          <a href="#users" data-screen="users" class="nav-link hidden" id="users-nav">Users</a>
         </nav>
         <div class="sidebar-foot">
+          <p id="signed-in-as">Signed in</p>
+          <button type="button" class="btn ghost small" id="logout">Sign out</button>
           <p>Connections</p>
           <span class="pill warn" id="insights-pill">Insights · checking</span>
           <span class="pill ok" id="whatsapp-pill">WhatsApp · checking</span>
@@ -33,7 +36,7 @@
         <section id="screen-admin" class="screen active" aria-labelledby="admin-title">
           <header class="page-head">
             <div>
-              <p class="eyebrow">Admin</p>
+              <p class="eyebrow" id="admin-eyebrow">Dashboard</p>
               <h2 id="admin-title">Due customers and campaigns</h2>
               <p class="lede" id="admin-lede">
                 Due list from the local database. Insights live fetch stays off unless the server is configured for it.
@@ -103,10 +106,10 @@
                 <div class="settings-actions">
                   <button type="submit" form="settings-form" class="btn small">Save settings</button>
                   <button type="button" class="btn ghost small" id="load-sample">Load sample data</button>
-                  <label class="file-btn">Upload CSV <input id="csv-file" type="file" accept=".csv,text/csv" /></label>
+                  <label class="file-btn">Upload CSV or Excel <input id="csv-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
                 </div>
                 <p class="hint" id="settings-hint">
-                  Portal passwords and WhatsApp tokens stay in server environment variables. They are never shown here.
+                  Upload a CSV or Excel file with the same customer columns. Portal passwords and WhatsApp tokens stay in server environment variables. They are never shown here.
                 </p>
               </section>
             </div>
@@ -190,6 +193,49 @@
               </div>
               <div class="wa-compose"><span>Message</span></div>
             </div>
+          </div>
+        </section>
+
+        <section id="screen-users" class="screen" aria-labelledby="users-title">
+          <header class="page-head compact">
+            <div>
+              <p class="eyebrow">Admin</p>
+              <h2 id="users-title">User accounts</h2>
+              <p class="lede">Create a user id and password. Each user gets a separate dashboard and customer list.</p>
+            </div>
+          </header>
+          <div class="admin-grid">
+            <section class="panel">
+              <div class="panel-head">
+                <h3>Accounts</h3>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>User id</th>
+                      <th>Role</th>
+                      <th>Status</th>
+                      <th></th>
+                    </tr>
+                  </thead>
+                  <tbody id="users-body"></tbody>
+                </table>
+              </div>
+            </section>
+            <section class="panel">
+              <div class="panel-head">
+                <h3>Create user</h3>
+              </div>
+              <form class="settings" id="create-user-form">
+                <label>User id <input name="userId" required /></label>
+                <label>Password <input name="password" type="password" minlength="6" required /></label>
+              </form>
+              <div class="settings-actions">
+                <button type="submit" form="create-user-form" class="btn small">Create user</button>
+              </div>
+              <p class="hint">Admin accounts are created from server environment variables. Staff users are created here.</p>
+            </section>
           </div>
         </section>
       </main>

@@ -4,27 +4,41 @@ Dealership tools for Tata Motors PCBU service follow-up.
 
 ## Service desk (frontend + backend)
 
-The working app is the Node service desk: admin dashboard, CRM WhatsApp inbox, and customer Booking page.
+The working app is the Node service desk: sign-in, per-user dashboards, CRM WhatsApp inbox, and customer Booking page.
 
 ```bash
 npm start
 ```
 
-Open [http://127.0.0.1:3000](http://127.0.0.1:3000).
+Open [http://127.0.0.1:3000](http://127.0.0.1:3000). Staff screens require login.
 
-On first start the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
+### First admin
 
-- **Admin:** due customers, reminder campaigns, CSV/sample import, connection settings
+Set these on the server, then start or restart:
+
+- `ADMIN_USER_ID`
+- `ADMIN_PASSWORD`
+
+The server creates that admin if no admin exists yet. After that, the admin signs in and creates other users from **Users**. Each user gets a separate dashboard and customer list. See [`.env.example`](.env.example). Do not commit secrets.
+
+Sign in with user id and password. If that check fails, a JWT from a previous login is accepted.
+
+Optional: set `JWT_SECRET`. If it is blank, the server stores a generated secret in SQLite.
+
+On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
+
+- **Dashboard:** due customers, reminder campaigns, CSV or Excel import, connection settings
+- **Users:** admin creates user ids and passwords, resets passwords, and disables staff accounts
 - **CRM:** outbound reminders, inbound replies, staff replies
 - **Customer:** `/book/<token>` slot booking from the WhatsApp Booking button
 
 WhatsApp runs in **local mode** until Botspace credentials are set on the server. Local mode records messages in the database so the CRM still works.
 
-Set `BOTSPACE_API_KEY` and `BOTSPACE_CHANNEL_ID` to send through Botspace. Also set `BOTSPACE_TEMPLATE_ID` to an approved reminder template whose first variable is the booking URL. CRM replies include the booking link in the message text. Point the Botspace callback URL at `/webhooks/whatsapp`.
+Set `BOTSPACE_API_KEY` and `BOTSPACE_CHANNEL_ID` to send through Botspace. `BOTSPACE_TEMPLATE_ID` is optional. If it is set, reminder sends use that template and put the booking URL in variable `{{1}}`. CRM replies include the booking link in the message text. Point the Botspace callback URL at `/webhooks/whatsapp`.
 
 If Botspace is not configured, Meta Cloud API can still be used with `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`.
 
-Tata Insights credentials, if used, stay in server environment variables. Live portal fetch stays off unless `TATA_INSIGHTS_LIVE=1`. Without a successful live fetch, import a CSV or load the sample file. See [`.env.example`](.env.example). Do not commit secrets.
+Tata Insights credentials, if used, stay in server environment variables. Live portal fetch stays off unless `TATA_INSIGHTS_LIVE=1`. This app does not log in to the Tata portal. Without a successful live fetch, import a CSV or Excel file, or load the sample file.
 
 The earlier visual mockup remains in [`mockup/`](mockup/).
 
@@ -49,4 +63,4 @@ Insights report names this project is built around:
 
 Useful columns: chassis, customer, mobile, model, warranty end, last service, extended warranty, next service, registration.
 
-Sample file: [`sample/insights-service-export.csv`](sample/insights-service-export.csv) (fictional customers).
+CSV and `.xlsx` uploads use the same columns. Sample file: [`sample/insights-service-export.csv`](sample/insights-service-export.csv) (fictional customers).
