@@ -2,6 +2,8 @@
 
 Dealership web app for Tata Motors PCBU service follow-up. Import a CSV shaped like common Tata Insights Service Marketing exports, then work a due-soon list for warranty ending, service due / leak, and extended warranty.
 
+A clickable **visual mockup** of the later admin dashboard, CRM WhatsApp inbox, and customer Booking message is in [`mockup/`](mockup/). It uses sample data only. It does not log in to Tata Insights and does not send WhatsApp.
+
 This app does **not** log in to Tata Insights. Cloud access to that portal is blocked, so staff export reports on a dealership PC and upload the CSV here.
 
 ## Run
