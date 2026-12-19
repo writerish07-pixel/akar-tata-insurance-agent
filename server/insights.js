@@ -1,9 +1,25 @@
 import { vehiclesFromCsv } from "./csv.js";
+import { getSetting, setSetting } from "./db.js";
+
+const TOKEN_SETTING = "tataInsightsToken";
+
+export function storedInsightsToken() {
+  return String(getSetting(TOKEN_SETTING) || "").trim();
+}
+
+export function saveInsightsToken(token) {
+  const value = String(token || "").trim();
+  if (!value) return false;
+  setSetting(TOKEN_SETTING, value);
+  return true;
+}
+
+function insightsToken() {
+  return storedInsightsToken() || String(process.env.TATA_INSIGHTS_TOKEN || "").trim();
+}
 
 function configured() {
-  return Boolean(
-    process.env.TATA_INSIGHTS_TOKEN || (process.env.TATA_INSIGHTS_USER && process.env.TATA_INSIGHTS_PASSWORD)
-  );
+  return Boolean(insightsToken() || (process.env.TATA_INSIGHTS_USER && process.env.TATA_INSIGHTS_PASSWORD));
 }
 
 function liveEnabled() {
@@ -11,11 +27,13 @@ function liveEnabled() {
 }
 
 export function insightsStatus() {
+  const tokenSet = Boolean(storedInsightsToken());
   if (!configured()) {
     return {
       mode: "fallback",
       configured: false,
       live: false,
+      tokenSet,
       detail: "Not configured. Use CSV, Excel, or sample data.",
     };
   }
@@ -24,6 +42,7 @@ export function insightsStatus() {
       mode: "configured",
       configured: true,
       live: false,
+      tokenSet,
       detail: "Insights credentials are present on the server. Live fetch is off; CSV, Excel, or sample data is used.",
     };
   }
@@ -31,13 +50,16 @@ export function insightsStatus() {
     mode: "live",
     configured: true,
     live: true,
+    tokenSet,
     detail: "Live Insights fetch is enabled on the server.",
   };
 }
 
 function redact(error) {
   const message = String(error && error.message ? error.message : error);
+  const stored = storedInsightsToken();
   return message
+    .replace(stored || "___never_stored___", "[redacted]")
     .replace(process.env.TATA_INSIGHTS_TOKEN || "___never___", "[redacted]")
     .replace(process.env.TATA_INSIGHTS_PASSWORD || "___never___", "[redacted]")
     .replace(process.env.TATA_INSIGHTS_USER || "___never___", "[redacted]");
@@ -64,8 +86,9 @@ export async function fetchInsightsVehicles() {
 
   try {
     const headers = { Accept: "text/csv, application/json" };
-    if (process.env.TATA_INSIGHTS_TOKEN) {
-      headers.Authorization = `Bearer ${process.env.TATA_INSIGHTS_TOKEN}`;
+    const token = insightsToken();
+    if (token) {
+      headers.Authorization = `Bearer ${token}`;
     } else {
       headers.Authorization = `Basic ${Buffer.from(
         `${process.env.TATA_INSIGHTS_USER}:${process.env.TATA_INSIGHTS_PASSWORD}`

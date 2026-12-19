@@ -18,7 +18,7 @@ import {
 import { addDaysIso, diffDays, todayIso, vehiclesFromCsv } from "./csv.js";
 import { assignOrphanRows, db, getUserSettings, nowIso, setUserSetting } from "./db.js";
 import { looksLikeXlsx, vehiclesFromXlsx } from "./excel.js";
-import { fetchInsightsVehicles, insightsStatus } from "./insights.js";
+import { fetchInsightsVehicles, insightsStatus, saveInsightsToken } from "./insights.js";
 import { parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -387,10 +387,9 @@ async function handleApi(req, res, url) {
     const result = authenticateLogin({
       userId: body.userId,
       password: body.password,
-      token: body.token,
     });
     if (!result) {
-      send(res, 401, { error: "Login failed. Check the user id and password, or provide a valid JWT." });
+      send(res, 401, { error: "Login failed. Check the user id and password." });
       return;
     }
     const token = signJwt(result.user);
@@ -568,7 +567,14 @@ async function handleApi(req, res, url) {
     ["dealership", "whatsappName", "reminderWindowDays", "serviceIntervalDays", "publicBaseUrl"].forEach((key) => {
       if (body[key] != null && body[key] !== "") setUserSetting(user.id, key, body[key]);
     });
-    send(res, 200, { settings: getUserSettings(user.id) });
+    if (body.insightsToken != null && String(body.insightsToken).trim() && user.role !== "admin") {
+      send(res, 403, { error: "Admin access is required" });
+      return;
+    }
+    if (body.insightsToken != null && String(body.insightsToken).trim()) {
+      saveInsightsToken(body.insightsToken);
+    }
+    send(res, 200, { settings: getUserSettings(user.id), connections: { insights: insightsStatus() } });
     return;
   }
 

@@ -365,8 +365,9 @@ th {
   gap: 0.55rem;
 }
 
-.settings label:last-child,
-.settings label:nth-child(5) {
+.settings label:nth-child(5),
+.settings label:nth-child(6),
+.settings label:last-child {
   grid-column: 1 / -1;
 }
 

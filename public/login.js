@@ -18,7 +18,6 @@ form.addEventListener("submit", async (event) => {
       body: JSON.stringify({
         userId: form.userId.value.trim(),
         password: form.password.value,
-        token: form.token.value.trim(),
       }),
     });
     sessionStorage.setItem("sd_token", data.token);
