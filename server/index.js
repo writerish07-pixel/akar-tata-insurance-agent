@@ -3,8 +3,21 @@ import { readFileSync, existsSync } from "node:fs";
 import { extname, join, resolve } from "node:path";
 import { randomBytes } from "node:crypto";
 import { fileURLToPath } from "node:url";
+import {
+  authenticateLogin,
+  clearSessionCookie,
+  currentUser,
+  ensureBootstrapAdmin,
+  findUserById,
+  findUserByLogin,
+  hashPassword,
+  publicUser,
+  sessionCookie,
+  signJwt,
+} from "./auth.js";
 import { addDaysIso, diffDays, todayIso, vehiclesFromCsv } from "./csv.js";
-import { db, getSetting, getSettings, nowIso, setSetting } from "./db.js";
+import { assignOrphanRows, db, getUserSettings, nowIso, setUserSetting } from "./db.js";
+import { looksLikeXlsx, vehiclesFromXlsx } from "./excel.js";
 import { fetchInsightsVehicles, insightsStatus } from "./insights.js";
 import { parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
 
@@ -31,22 +44,26 @@ function send(res, status, body, headers = {}) {
   res.end(payload);
 }
 
-function readBody(req) {
+function readBodyBuffer(req) {
   return new Promise((resolveBody, reject) => {
     const chunks = [];
     let size = 0;
     req.on("data", (chunk) => {
       size += chunk.length;
-      if (size > 2_000_000) {
+      if (size > 8_000_000) {
         reject(new Error("Request too large"));
         req.destroy();
         return;
       }
       chunks.push(chunk);
     });
-    req.on("end", () => resolveBody(Buffer.concat(chunks).toString("utf8")));
+    req.on("end", () => resolveBody(Buffer.concat(chunks)));
     req.on("error", reject);
   });
+}
+
+async function readBody(req) {
+  return (await readBodyBuffer(req)).toString("utf8");
 }
 
 function parseJson(text) {
@@ -54,12 +71,12 @@ function parseJson(text) {
   return JSON.parse(text);
 }
 
-function upsertVehicles(vehicles, source) {
+function upsertVehicles(ownerId, vehicles, source) {
   const stmt = db.prepare(`
     INSERT INTO customers (
-      chassis, registration, name, mobile, model, warranty_end, last_service, extended_end, next_service, source, updated_at
-    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    ON CONFLICT(chassis) DO UPDATE SET
+      owner_id, chassis, registration, name, mobile, model, warranty_end, last_service, extended_end, next_service, source, updated_at
+    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    ON CONFLICT(owner_id, chassis) DO UPDATE SET
       registration = excluded.registration,
       name = excluded.name,
       mobile = excluded.mobile,
@@ -74,6 +91,7 @@ function upsertVehicles(vehicles, source) {
   const stamp = nowIso();
   vehicles.forEach((vehicle) => {
     stmt.run(
+      ownerId,
       vehicle.chassis,
       vehicle.registration || "",
       vehicle.name || vehicle.customer || "Unknown customer",
@@ -106,7 +124,7 @@ function dueDateFor(customer, intervalDays) {
 }
 
 function decorateCustomer(customer) {
-  const settings = getSettings();
+  const settings = getUserSettings(customer.owner_id);
   const windowDays = Number(settings.reminderWindowDays || 30);
   const intervalDays = Number(settings.serviceIntervalDays || 180);
   const today = todayIso();
@@ -140,8 +158,12 @@ function decorateCustomer(customer) {
   };
 }
 
-function listDue(filter = "all") {
-  const rows = db.prepare("SELECT * FROM customers ORDER BY name").all().map(decorateCustomer);
+function ownedCustomer(user, customerId) {
+  return db.prepare("SELECT * FROM customers WHERE id = ? AND owner_id = ?").get(Number(customerId), user.id);
+}
+
+function listDue(ownerId, filter = "all") {
+  const rows = db.prepare("SELECT * FROM customers WHERE owner_id = ? ORDER BY name").all(ownerId).map(decorateCustomer);
   const visible = rows.filter((row) => row.status !== "later" || filter === "all-vehicles");
   if (filter === "all") return visible.filter((row) => ["due", "overdue", "booked"].includes(row.status));
   return visible.filter((row) => row.status === filter);
@@ -161,15 +183,17 @@ function ensureToken(customerId) {
   return token;
 }
 
-function bookingUrl(token) {
-  const base = (getSetting("publicBaseUrl") || process.env.PUBLIC_BASE_URL || `http://127.0.0.1:${port}`).replace(/\/$/, "");
+function bookingUrl(customer, token) {
+  const settings = getUserSettings(customer.owner_id);
+  const base = (settings.publicBaseUrl || process.env.PUBLIC_BASE_URL || `http://127.0.0.1:${port}`).replace(/\/$/, "");
   return `${base}/book/${token}`;
 }
 
 function reminderText(customer, token) {
+  const settings = getUserSettings(customer.owner_id);
   const vehicle = [customer.model, customer.registration || customer.chassis].filter(Boolean).join(" · ");
   const due = decorateCustomer(customer).dueDate || "soon";
-  return `Namaste ${customer.name.split(" ")[0]}, your Tata ${vehicle} is due for service around ${due}. Book a slot at ${getSetting("dealership")}.`;
+  return `Namaste ${customer.name.split(" ")[0]}, your Tata ${vehicle} is due for service around ${due}. Book a slot at ${settings.dealership}.`;
 }
 
 function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status }) {
@@ -185,7 +209,7 @@ function recordMessage({ customerId, direction, body, bookingToken, campaignId, 
 async function sendReminder(customer, campaignId = null) {
   const token = ensureToken(customer.id);
   const body = reminderText(customer, token);
-  const url = bookingUrl(token);
+  const url = bookingUrl(customer, token);
   const result = await sendWhatsApp({
     mobile: customer.mobile,
     body: `${body} ${url}`,
@@ -207,10 +231,14 @@ async function sendReminder(customer, campaignId = null) {
 function findCustomerByMobile(mobile) {
   const digits = String(mobile || "").replace(/\D/g, "");
   const rows = db.prepare("SELECT * FROM customers").all();
-  return rows.find((row) => {
+  const matches = rows.filter((row) => {
     const value = String(row.mobile || "").replace(/\D/g, "");
     return value && (digits.endsWith(value) || value.endsWith(digits.slice(-10)));
   });
+  if (matches.length <= 1) return matches[0];
+  return matches
+    .map((row) => ({ row, last: lastMessage(row.id) }))
+    .sort((a, b) => String(b.last && b.last.created_at).localeCompare(String(a.last && a.last.created_at)))[0].row;
 }
 
 function unreadCount(customerId) {
@@ -222,14 +250,15 @@ function unreadCount(customerId) {
   return row.n;
 }
 
-function threadSummaries() {
+function threadSummaries(ownerId) {
   const customers = db
     .prepare(
       `SELECT DISTINCT c.* FROM customers c
        JOIN messages m ON m.customer_id = c.id
+       WHERE c.owner_id = ?
        ORDER BY c.name`
     )
-    .all();
+    .all(ownerId);
   return customers
     .map((customer) => {
       const last = lastMessage(customer.id);
@@ -260,12 +289,13 @@ function openSlots() {
   return { days, times, taken: [] };
 }
 
-function dashboardPayload(filter) {
-  const due = listDue(filter === "all" ? "all" : filter);
-  const allDue = listDue("all");
-  const campaigns = db.prepare("SELECT * FROM campaigns ORDER BY id DESC").all();
-  const unread = threadSummaries().reduce((sum, thread) => sum + thread.unread, 0);
+function dashboardPayload(user, filter) {
+  const due = listDue(user.id, filter === "all" ? "all" : filter);
+  const allDue = listDue(user.id, "all");
+  const campaigns = db.prepare("SELECT * FROM campaigns WHERE owner_id = ? ORDER BY id DESC").all(user.id);
+  const unread = threadSummaries(user.id).reduce((sum, thread) => sum + thread.unread, 0);
   return {
+    user: publicUser(user),
     stats: {
       dueSoon: allDue.filter((row) => row.status === "due").length,
       overdue: allDue.filter((row) => row.status === "overdue").length,
@@ -274,7 +304,7 @@ function dashboardPayload(filter) {
     },
     customers: due,
     campaigns,
-    settings: getSettings(),
+    settings: getUserSettings(user.id),
     connections: {
       insights: insightsStatus(),
       whatsapp: whatsappStatus(),
@@ -282,29 +312,42 @@ function dashboardPayload(filter) {
   };
 }
 
-function seedIfEmpty() {
-  const count = db.prepare("SELECT COUNT(*) AS n FROM customers").get().n;
+function seedUserIfEmpty(user) {
+  if (!user) return;
+  const count = db.prepare("SELECT COUNT(*) AS n FROM customers WHERE owner_id = ?").get(user.id).n;
   if (count > 0) return;
-  const csv = readFileSync(samplePath, "utf8");
-  const { vehicles } = vehiclesFromCsv(csv);
-  upsertVehicles(vehicles, "sample");
-  db.prepare("INSERT INTO campaigns (name, audience, status, sent_count, created_at) VALUES (?, ?, ?, 0, ?)").run(
-    "Service due reminders",
-    "due",
-    "draft",
-    nowIso()
-  );
-  db.prepare("INSERT INTO campaigns (name, audience, status, sent_count, created_at) VALUES (?, ?, ?, 0, ?)").run(
-    "Overdue service leak",
-    "overdue",
-    "draft",
-    nowIso()
-  );
+  const campaigns = db.prepare("SELECT COUNT(*) AS n FROM campaigns WHERE owner_id = ?").get(user.id).n;
+  if (user.role === "admin") {
+    const csv = readFileSync(samplePath, "utf8");
+    const { vehicles } = vehiclesFromCsv(csv);
+    upsertVehicles(user.id, vehicles, "sample");
+  }
+  if (campaigns === 0) {
+    db.prepare("INSERT INTO campaigns (owner_id, name, audience, status, sent_count, created_at) VALUES (?, ?, ?, ?, 0, ?)").run(
+      user.id,
+      "Service due reminders",
+      "due",
+      "draft",
+      nowIso()
+    );
+    db.prepare("INSERT INTO campaigns (owner_id, name, audience, status, sent_count, created_at) VALUES (?, ?, ?, ?, 0, ?)").run(
+      user.id,
+      "Overdue service leak",
+      "overdue",
+      "draft",
+      nowIso()
+    );
+  }
+}
+
+function listUsers() {
+  return db.prepare("SELECT * FROM users ORDER BY role DESC, user_id").all().map(publicUser);
 }
 
 function serveStatic(req, res, url) {
   let path = url.pathname;
   if (path === "/") path = "/index.html";
+  if (path === "/login") path = "/login.html";
   if (path.startsWith("/book/")) path = "/book.html";
   const file = resolve(publicDir, `.${path}`);
   if (!file.startsWith(publicDir) || !existsSync(file)) {
@@ -315,6 +358,22 @@ function serveStatic(req, res, url) {
   send(res, 200, body, { "Content-Type": MIME[extname(file)] || "application/octet-stream" });
 }
 
+function requireAdmin(user, res) {
+  if (user.role === "admin") return true;
+  send(res, 403, { error: "Admin access is required" });
+  return false;
+}
+
+async function importUpload(user, req) {
+  const buffer = await readBodyBuffer(req);
+  const filename = String(req.headers["x-filename"] || "");
+  const contentType = String(req.headers["content-type"] || "");
+  if (looksLikeXlsx(buffer, filename, contentType)) {
+    return { ...(await vehiclesFromXlsx(buffer)), source: "xlsx" };
+  }
+  return { ...vehiclesFromCsv(buffer.toString("utf8")), source: "csv" };
+}
+
 async function handleApi(req, res, url) {
   const { pathname } = url;
 
@@ -323,187 +382,24 @@ async function handleApi(req, res, url) {
     return;
   }
 
-  if (req.method === "GET" && pathname === "/api/dashboard") {
-    send(res, 200, dashboardPayload(url.searchParams.get("filter") || "all"));
-    return;
-  }
-
-  if (req.method === "POST" && pathname === "/api/import/sample") {
-    const csv = readFileSync(samplePath, "utf8");
-    const { vehicles, skipped } = vehiclesFromCsv(csv);
-    upsertVehicles(vehicles, "sample");
-    send(res, 200, { imported: vehicles.length, skipped, source: "sample" });
-    return;
-  }
-
-  if (req.method === "POST" && pathname === "/api/import/csv") {
-    const text = await readBody(req);
-    const { vehicles, skipped } = vehiclesFromCsv(text);
-    upsertVehicles(vehicles, "csv");
-    send(res, 200, { imported: vehicles.length, skipped, source: "csv" });
-    return;
-  }
-
-  if (req.method === "POST" && pathname === "/api/insights/sync") {
-    const result = await fetchInsightsVehicles();
-    if (result.ok && result.vehicles.length) {
-      upsertVehicles(result.vehicles, "insights");
-      send(res, 200, { imported: result.vehicles.length, source: "insights", connections: result.status });
-      return;
-    }
-    send(res, 200, {
-      imported: 0,
-      source: "fallback",
-      fallback: true,
-      connections: result.status,
-      message: result.status.detail,
-    });
-    return;
-  }
-
-  if (req.method === "PATCH" && pathname === "/api/settings") {
+  if (req.method === "POST" && pathname === "/api/login") {
     const body = parseJson(await readBody(req));
-    ["dealership", "whatsappName", "reminderWindowDays", "serviceIntervalDays", "publicBaseUrl"].forEach((key) => {
-      if (body[key] != null && body[key] !== "") setSetting(key, body[key]);
+    const result = authenticateLogin({
+      userId: body.userId,
+      password: body.password,
+      token: body.token,
     });
-    send(res, 200, { settings: getSettings() });
+    if (!result) {
+      send(res, 401, { error: "Login failed. Check the user id and password, or provide a valid JWT." });
+      return;
+    }
+    const token = signJwt(result.user);
+    send(res, 200, { token, user: publicUser(result.user), method: result.method }, { "Set-Cookie": sessionCookie(token) });
     return;
   }
 
-  if (req.method === "POST" && pathname === "/api/campaigns") {
-    const body = parseJson(await readBody(req));
-    const name = String(body.name || "Service reminders").trim();
-    const audience = ["due", "overdue", "all"].includes(body.audience) ? body.audience : "due";
-    const result = db
-      .prepare("INSERT INTO campaigns (name, audience, status, sent_count, created_at) VALUES (?, ?, 'draft', 0, ?)")
-      .run(name, audience, nowIso());
-    send(res, 200, { id: Number(result.lastInsertRowid) });
-    return;
-  }
-
-  const sendCampaign = pathname.match(/^\/api\/campaigns\/(\d+)\/send$/);
-  if (req.method === "POST" && sendCampaign) {
-    const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ?").get(Number(sendCampaign[1]));
-    if (!campaign) {
-      send(res, 404, { error: "Campaign not found" });
-      return;
-    }
-    const audience = campaign.audience === "all" ? "all" : campaign.audience;
-    const customers = listDue(audience === "all" ? "all" : audience)
-      .map((row) => db.prepare("SELECT * FROM customers WHERE id = ?").get(row.id))
-      .filter((row) => row && row.mobile);
-    let sent = 0;
-    for (const customer of customers) {
-      const result = await sendReminder(customer, campaign.id);
-      if (result.ok) sent += 1;
-    }
-    db.prepare("UPDATE campaigns SET status = 'sent', sent_count = ?, sent_at = ? WHERE id = ?").run(
-      sent,
-      nowIso(),
-      campaign.id
-    );
-    send(res, 200, { sent, mode: whatsappStatus().mode });
-    return;
-  }
-
-  const remindOne = pathname.match(/^\/api\/customers\/(\d+)\/remind$/);
-  if (req.method === "POST" && remindOne) {
-    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(remindOne[1]));
-    if (!customer) {
-      send(res, 404, { error: "Customer not found" });
-      return;
-    }
-    const result = await sendReminder(customer);
-    send(res, 200, { result, bookingUrl: bookingUrl(ensureToken(customer.id)) });
-    return;
-  }
-
-  if (req.method === "GET" && pathname === "/api/threads") {
-    send(res, 200, { threads: threadSummaries(), whatsapp: whatsappStatus() });
-    return;
-  }
-
-  const threadMatch = pathname.match(/^\/api\/threads\/(\d+)$/);
-  if (req.method === "GET" && threadMatch) {
-    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(threadMatch[1]));
-    if (!customer) {
-      send(res, 404, { error: "Customer not found" });
-      return;
-    }
-    const messages = db.prepare("SELECT * FROM messages WHERE customer_id = ? ORDER BY id").all(customer.id);
-    const last = messages.length ? messages[messages.length - 1].id : 0;
-    db.prepare(
-      "INSERT INTO thread_reads (customer_id, last_read_id) VALUES (?, ?) ON CONFLICT(customer_id) DO UPDATE SET last_read_id = excluded.last_read_id"
-    ).run(customer.id, last);
-    send(res, 200, {
-      customer: decorateCustomer(customer),
-      messages: messages.map((message) => ({
-        id: message.id,
-        direction: message.direction,
-        body: message.body,
-        bookingToken: message.booking_token,
-        bookingUrl: message.booking_token ? bookingUrl(message.booking_token) : "",
-        status: message.status,
-        createdAt: message.created_at,
-      })),
-    });
-    return;
-  }
-
-  const replyMatch = pathname.match(/^\/api\/threads\/(\d+)\/reply$/);
-  if (req.method === "POST" && replyMatch) {
-    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(replyMatch[1]));
-    if (!customer) {
-      send(res, 404, { error: "Customer not found" });
-      return;
-    }
-    const body = parseJson(await readBody(req));
-    const text = String(body.text || "").trim();
-    if (!text) {
-      send(res, 400, { error: "Reply text is required" });
-      return;
-    }
-    const token = body.includeBooking ? ensureToken(customer.id) : "";
-    const url = token ? bookingUrl(token) : "";
-    const outbound = token ? `${text} ${url}` : text;
-    const result = await sendWhatsApp({ mobile: customer.mobile, body: outbound, bookingUrl: url || undefined });
-    recordMessage({
-      customerId: customer.id,
-      direction: "out",
-      body: text,
-      bookingToken: token,
-      waId: result.waId,
-      status: result.status,
-    });
-    send(res, 200, { ok: result.ok, mode: result.mode, status: result.status });
-    return;
-  }
-
-  if (req.method === "POST" && pathname === "/api/dev/inbound") {
-    if (whatsappStatus().live) {
-      send(res, 403, { error: "Local inbound simulation is only available in WhatsApp local mode." });
-      return;
-    }
-    const body = parseJson(await readBody(req));
-    const customer = body.customerId
-      ? db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(body.customerId))
-      : findCustomerByMobile(body.mobile);
-    if (!customer) {
-      send(res, 404, { error: "Customer not found" });
-      return;
-    }
-    const text = String(body.text || "").trim();
-    if (!text) {
-      send(res, 400, { error: "Message text is required" });
-      return;
-    }
-    recordMessage({
-      customerId: customer.id,
-      direction: "in",
-      body: text,
-      status: "received",
-    });
-    send(res, 200, { ok: true });
+  if (req.method === "POST" && pathname === "/api/logout") {
+    send(res, 200, { ok: true }, { "Set-Cookie": clearSessionCookie() });
     return;
   }
 
@@ -517,7 +413,7 @@ async function handleApi(req, res, url) {
     const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(row.customer_id);
     send(res, 200, {
       customer: decorateCustomer(customer),
-      dealership: getSetting("dealership"),
+      dealership: getUserSettings(customer.owner_id).dealership,
       slots: openSlots(),
       booking: bookingFor(customer.id),
     });
@@ -561,9 +457,261 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  const user = currentUser(req);
+  if (!user) {
+    send(res, 401, { error: "Login required" });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/me") {
+    send(res, 200, { user: publicUser(user) });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/dashboard") {
+    send(res, 200, dashboardPayload(user, url.searchParams.get("filter") || "all"));
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/users") {
+    if (!requireAdmin(user, res)) return;
+    send(res, 200, { users: listUsers() });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/users") {
+    if (!requireAdmin(user, res)) return;
+    const body = parseJson(await readBody(req));
+    const userId = String(body.userId || "").trim();
+    const password = String(body.password || "");
+    if (!userId || password.length < 6) {
+      send(res, 400, { error: "User id and a password of at least 6 characters are required" });
+      return;
+    }
+    if (findUserByLogin(userId)) {
+      send(res, 409, { error: "That user id already exists" });
+      return;
+    }
+    db.prepare(
+      "INSERT INTO users (user_id, password_hash, role, active, created_at) VALUES (?, ?, 'user', 1, ?)"
+    ).run(userId, hashPassword(password), nowIso());
+    const created = findUserByLogin(userId);
+    seedUserIfEmpty(created);
+    send(res, 200, { user: publicUser(created) });
+    return;
+  }
+
+  const userMatch = pathname.match(/^\/api\/users\/(\d+)$/);
+  if (userMatch && req.method === "PATCH") {
+    if (!requireAdmin(user, res)) return;
+    const target = findUserById(userMatch[1]);
+    if (!target) {
+      send(res, 404, { error: "User not found" });
+      return;
+    }
+    const body = parseJson(await readBody(req));
+    if (body.password) {
+      if (String(body.password).length < 6) {
+        send(res, 400, { error: "Password must be at least 6 characters" });
+        return;
+      }
+      db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(body.password), target.id);
+    }
+    if (body.active != null) {
+      if (target.role === "admin" && !body.active) {
+        const activeAdmins = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1").get().n;
+        if (activeAdmins <= 1) {
+          send(res, 400, { error: "The last admin cannot be disabled" });
+          return;
+        }
+      }
+      db.prepare("UPDATE users SET active = ? WHERE id = ?").run(body.active ? 1 : 0, target.id);
+    }
+    send(res, 200, { user: publicUser(findUserById(target.id)) });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/import/sample") {
+    const csv = readFileSync(samplePath, "utf8");
+    const { vehicles, skipped } = vehiclesFromCsv(csv);
+    upsertVehicles(user.id, vehicles, "sample");
+    send(res, 200, { imported: vehicles.length, skipped, source: "sample" });
+    return;
+  }
+
+  if (req.method === "POST" && (pathname === "/api/import/csv" || pathname === "/api/import/file")) {
+    const { vehicles, skipped, source } = await importUpload(user, req);
+    upsertVehicles(user.id, vehicles, source);
+    send(res, 200, { imported: vehicles.length, skipped, source });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/insights/sync") {
+    const result = await fetchInsightsVehicles();
+    if (result.ok && result.vehicles.length) {
+      upsertVehicles(user.id, result.vehicles, "insights");
+      send(res, 200, { imported: result.vehicles.length, source: "insights", connections: result.status });
+      return;
+    }
+    send(res, 200, {
+      imported: 0,
+      source: "fallback",
+      fallback: true,
+      connections: result.status,
+      message: result.status.detail,
+    });
+    return;
+  }
+
+  if (req.method === "PATCH" && pathname === "/api/settings") {
+    const body = parseJson(await readBody(req));
+    ["dealership", "whatsappName", "reminderWindowDays", "serviceIntervalDays", "publicBaseUrl"].forEach((key) => {
+      if (body[key] != null && body[key] !== "") setUserSetting(user.id, key, body[key]);
+    });
+    send(res, 200, { settings: getUserSettings(user.id) });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/campaigns") {
+    const body = parseJson(await readBody(req));
+    const name = String(body.name || "Service reminders").trim();
+    const audience = ["due", "overdue", "all"].includes(body.audience) ? body.audience : "due";
+    const result = db
+      .prepare("INSERT INTO campaigns (owner_id, name, audience, status, sent_count, created_at) VALUES (?, ?, ?, 'draft', 0, ?)")
+      .run(user.id, name, audience, nowIso());
+    send(res, 200, { id: Number(result.lastInsertRowid) });
+    return;
+  }
+
+  const sendCampaign = pathname.match(/^\/api\/campaigns\/(\d+)\/send$/);
+  if (req.method === "POST" && sendCampaign) {
+    const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ? AND owner_id = ?").get(Number(sendCampaign[1]), user.id);
+    if (!campaign) {
+      send(res, 404, { error: "Campaign not found" });
+      return;
+    }
+    const audience = campaign.audience === "all" ? "all" : campaign.audience;
+    const customers = listDue(user.id, audience === "all" ? "all" : audience)
+      .map((row) => ownedCustomer(user, row.id))
+      .filter((row) => row && row.mobile);
+    let sent = 0;
+    for (const customer of customers) {
+      const result = await sendReminder(customer, campaign.id);
+      if (result.ok) sent += 1;
+    }
+    db.prepare("UPDATE campaigns SET status = 'sent', sent_count = ?, sent_at = ? WHERE id = ?").run(
+      sent,
+      nowIso(),
+      campaign.id
+    );
+    send(res, 200, { sent, mode: whatsappStatus().mode });
+    return;
+  }
+
+  const remindOne = pathname.match(/^\/api\/customers\/(\d+)\/remind$/);
+  if (req.method === "POST" && remindOne) {
+    const customer = ownedCustomer(user, remindOne[1]);
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const result = await sendReminder(customer);
+    send(res, 200, { result, bookingUrl: bookingUrl(customer, ensureToken(customer.id)) });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/threads") {
+    send(res, 200, { threads: threadSummaries(user.id), whatsapp: whatsappStatus() });
+    return;
+  }
+
+  const threadMatch = pathname.match(/^\/api\/threads\/(\d+)$/);
+  if (req.method === "GET" && threadMatch) {
+    const customer = ownedCustomer(user, threadMatch[1]);
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const messages = db.prepare("SELECT * FROM messages WHERE customer_id = ? ORDER BY id").all(customer.id);
+    const last = messages.length ? messages[messages.length - 1].id : 0;
+    db.prepare(
+      "INSERT INTO thread_reads (customer_id, last_read_id) VALUES (?, ?) ON CONFLICT(customer_id) DO UPDATE SET last_read_id = excluded.last_read_id"
+    ).run(customer.id, last);
+    send(res, 200, {
+      customer: decorateCustomer(customer),
+      messages: messages.map((message) => ({
+        id: message.id,
+        direction: message.direction,
+        body: message.body,
+        bookingToken: message.booking_token,
+        bookingUrl: message.booking_token ? bookingUrl(customer, message.booking_token) : "",
+        status: message.status,
+        createdAt: message.created_at,
+      })),
+    });
+    return;
+  }
+
+  const replyMatch = pathname.match(/^\/api\/threads\/(\d+)\/reply$/);
+  if (req.method === "POST" && replyMatch) {
+    const customer = ownedCustomer(user, replyMatch[1]);
+    if (!customer) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const body = parseJson(await readBody(req));
+    const text = String(body.text || "").trim();
+    if (!text) {
+      send(res, 400, { error: "Reply text is required" });
+      return;
+    }
+    const token = body.includeBooking ? ensureToken(customer.id) : "";
+    const booking = token ? bookingUrl(customer, token) : "";
+    const outbound = token ? `${text} ${booking}` : text;
+    const result = await sendWhatsApp({ mobile: customer.mobile, body: outbound, bookingUrl: booking || undefined });
+    recordMessage({
+      customerId: customer.id,
+      direction: "out",
+      body: text,
+      bookingToken: token,
+      waId: result.waId,
+      status: result.status,
+    });
+    send(res, 200, { ok: result.ok, mode: result.mode, status: result.status });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/dev/inbound") {
+    if (whatsappStatus().live) {
+      send(res, 403, { error: "Local inbound simulation is only available in WhatsApp local mode." });
+      return;
+    }
+    const body = parseJson(await readBody(req));
+    const customer = body.customerId
+      ? ownedCustomer(user, body.customerId)
+      : findCustomerByMobile(body.mobile);
+    if (!customer || customer.owner_id !== user.id) {
+      send(res, 404, { error: "Customer not found" });
+      return;
+    }
+    const text = String(body.text || "").trim();
+    if (!text) {
+      send(res, 400, { error: "Message text is required" });
+      return;
+    }
+    recordMessage({
+      customerId: customer.id,
+      direction: "in",
+      body: text,
+      status: "received",
+    });
+    send(res, 200, { ok: true });
+    return;
+  }
+
   const previewMatch = pathname.match(/^\/api\/customers\/(\d+)\/preview$/);
   if (req.method === "GET" && previewMatch) {
-    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(Number(previewMatch[1]));
+    const customer = ownedCustomer(user, previewMatch[1]);
     if (!customer) {
       send(res, 404, { error: "Customer not found" });
       return;
@@ -572,9 +720,9 @@ async function handleApi(req, res, url) {
     send(res, 200, {
       customer: decorateCustomer(customer),
       body: reminderText(customer, token),
-      bookingUrl: bookingUrl(token),
+      bookingUrl: bookingUrl(customer, token),
       token,
-      whatsappName: getSetting("whatsappName"),
+      whatsappName: getUserSettings(user.id).whatsappName,
     });
     return;
   }
@@ -582,7 +730,11 @@ async function handleApi(req, res, url) {
   send(res, 404, { error: "Not found" });
 }
 
-seedIfEmpty();
+const admin = ensureBootstrapAdmin();
+if (admin) {
+  assignOrphanRows(admin.id);
+  seedUserIfEmpty(admin);
+}
 
 const server = createServer(async (req, res) => {
   try {

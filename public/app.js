@@ -1,6 +1,7 @@
 const state = {
   filter: "all",
   dashboard: null,
+  user: null,
   threads: [],
   threadFilter: "all",
   threadQuery: "",
@@ -19,16 +20,31 @@ function showToast(text) {
   showToast.timer = setTimeout(() => toastEl.classList.add("hidden"), 2400);
 }
 
+function authHeaders(extra = {}) {
+  const token = sessionStorage.getItem("sd_token");
+  return token ? { Authorization: `Bearer ${token}`, ...extra } : extra;
+}
+
 async function api(path, options = {}) {
-  const response = await fetch(path, options);
+  const response = await fetch(path, {
+    credentials: "same-origin",
+    ...options,
+    headers: authHeaders(options.headers || {}),
+  });
   const data = await response.json().catch(() => ({}));
+  if (response.status === 401) {
+    sessionStorage.removeItem("sd_token");
+    location.href = "/login.html";
+    throw new Error("Login required");
+  }
   if (!response.ok) throw new Error(data.error || "Request failed");
   return data;
 }
 
 function currentScreen() {
   const hash = (location.hash || "#admin").slice(1);
-  return ["admin", "crm", "customer"].includes(hash) ? hash : "admin";
+  const allowed = state.user && state.user.role === "admin" ? ["admin", "crm", "customer", "users"] : ["admin", "crm", "customer"];
+  return allowed.includes(hash) ? hash : "admin";
 }
 
 function renderScreen() {
@@ -41,6 +57,7 @@ function renderScreen() {
   });
   if (screen === "crm") loadThreads();
   if (screen === "customer") loadPreview();
+  if (screen === "users") loadUsers();
 }
 
 function escapeHtml(value) {
@@ -61,7 +78,11 @@ function statusLabel(status) {
 async function loadDashboard() {
   const data = await api(`/api/dashboard?filter=${encodeURIComponent(state.filter)}`);
   state.dashboard = data;
+  state.user = data.user;
   state.whatsappMode = data.connections.whatsapp.mode;
+  document.getElementById("signed-in-as").textContent = `${data.user.userId} · ${data.user.role}`;
+  document.getElementById("users-nav").classList.toggle("hidden", data.user.role !== "admin");
+  document.getElementById("admin-eyebrow").textContent = data.user.role === "admin" ? "Admin" : "Dashboard";
   document.getElementById("stat-due").textContent = data.stats.dueSoon;
   document.getElementById("stat-overdue").textContent = data.stats.overdue;
   document.getElementById("stat-campaigns").textContent = data.stats.campaignsLive;
@@ -220,10 +241,86 @@ document.getElementById("load-sample").addEventListener("click", async () => {
 document.getElementById("csv-file").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (!file) return;
-  const text = await file.text();
-  const result = await api("/api/import/csv", { method: "POST", headers: { "Content-Type": "text/csv" }, body: text });
-  showToast(`Imported ${result.imported} vehicles from CSV.`);
+  const excel = /\.xlsx$/i.test(file.name);
+  const result = await api("/api/import/file", {
+    method: "POST",
+    headers: {
+      "Content-Type": excel
+        ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+        : "text/csv",
+      "X-Filename": file.name,
+    },
+    body: excel ? await file.arrayBuffer() : await file.text(),
+  });
+  showToast(`Imported ${result.imported} vehicles from ${result.source === "xlsx" ? "Excel" : "CSV"}.`);
+  event.target.value = "";
   await loadDashboard();
+});
+
+async function loadUsers() {
+  const data = await api("/api/users");
+  document.getElementById("users-body").innerHTML = data.users
+    .map(
+      (user) => `<tr>
+        <td>${escapeHtml(user.userId)}</td>
+        <td>${escapeHtml(user.role)}</td>
+        <td>${user.active ? "Active" : "Disabled"}</td>
+        <td>
+          <button type="button" class="btn ghost small" data-reset-user="${user.id}">Reset password</button>
+          ${
+            user.role === "admin"
+              ? ""
+              : `<button type="button" class="btn ghost small" data-toggle-user="${user.id}" data-active="${user.active ? "0" : "1"}">${
+                  user.active ? "Disable" : "Enable"
+                }</button>`
+          }
+        </td>
+      </tr>`
+    )
+    .join("");
+}
+
+document.getElementById("create-user-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  await api("/api/users", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ userId: form.userId.value.trim(), password: form.password.value }),
+  });
+  form.reset();
+  showToast("User created.");
+  await loadUsers();
+});
+
+document.getElementById("users-body").addEventListener("click", async (event) => {
+  const reset = event.target.closest("[data-reset-user]");
+  const toggle = event.target.closest("[data-toggle-user]");
+  if (reset) {
+    const password = window.prompt("New password (at least 6 characters)");
+    if (!password) return;
+    await api(`/api/users/${reset.dataset.resetUser}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ password }),
+    });
+    showToast("Password updated.");
+  }
+  if (toggle) {
+    await api(`/api/users/${toggle.dataset.toggleUser}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ active: toggle.dataset.active === "1" }),
+    });
+    showToast("User updated.");
+    await loadUsers();
+  }
+});
+
+document.getElementById("logout").addEventListener("click", async () => {
+  await api("/api/logout", { method: "POST" });
+  sessionStorage.removeItem("sd_token");
+  location.href = "/login.html";
 });
 
 document.getElementById("settings-form").addEventListener("submit", async (event) => {
@@ -330,4 +427,9 @@ document.getElementById("send-preview").addEventListener("click", async () => {
 window.addEventListener("hashchange", renderScreen);
 
 if (!location.hash) location.hash = "#admin";
-loadDashboard().then(renderScreen).catch((error) => showToast(error.message));
+api("/api/me")
+  .then(() => loadDashboard())
+  .then(renderScreen)
+  .catch((error) => {
+    if (error.message !== "Login required") showToast(error.message);
+  });

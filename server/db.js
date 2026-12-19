@@ -16,9 +16,19 @@ db.exec(`
     value TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS users (
+    id INTEGER PRIMARY KEY,
+    user_id TEXT NOT NULL UNIQUE,
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
   CREATE TABLE IF NOT EXISTS customers (
     id INTEGER PRIMARY KEY,
-    chassis TEXT NOT NULL UNIQUE,
+    owner_id INTEGER NOT NULL DEFAULT 0,
+    chassis TEXT NOT NULL,
     registration TEXT,
     name TEXT NOT NULL,
     mobile TEXT,
@@ -28,11 +38,13 @@ db.exec(`
     extended_end TEXT,
     next_service TEXT,
     source TEXT,
-    updated_at TEXT NOT NULL
+    updated_at TEXT NOT NULL,
+    UNIQUE(owner_id, chassis)
   );
 
   CREATE TABLE IF NOT EXISTS campaigns (
     id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL DEFAULT 0,
     name TEXT NOT NULL,
     audience TEXT NOT NULL,
     status TEXT NOT NULL,
@@ -75,7 +87,62 @@ db.exec(`
     customer_id INTEGER PRIMARY KEY,
     last_read_id INTEGER NOT NULL DEFAULT 0
   );
+
+  CREATE TABLE IF NOT EXISTS user_settings (
+    user_id INTEGER NOT NULL,
+    key TEXT NOT NULL,
+    value TEXT NOT NULL,
+    PRIMARY KEY (user_id, key)
+  );
 `);
+
+function columnNames(table) {
+  return db.prepare(`PRAGMA table_info(${table})`).all().map((row) => row.name);
+}
+
+function tableSql(table) {
+  const row = db.prepare("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?").get(table);
+  return row ? row.sql : "";
+}
+
+function ensureColumn(table, name, definition) {
+  if (!columnNames(table).includes(name)) {
+    db.exec(`ALTER TABLE ${table} ADD COLUMN ${name} ${definition}`);
+  }
+}
+
+ensureColumn("customers", "owner_id", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("campaigns", "owner_id", "INTEGER NOT NULL DEFAULT 0");
+
+if (!/UNIQUE\s*\(\s*owner_id\s*,\s*chassis\s*\)/i.test(tableSql("customers"))) {
+  db.exec(`
+    PRAGMA foreign_keys = OFF;
+    CREATE TABLE customers_owned (
+      id INTEGER PRIMARY KEY,
+      owner_id INTEGER NOT NULL DEFAULT 0,
+      chassis TEXT NOT NULL,
+      registration TEXT,
+      name TEXT NOT NULL,
+      mobile TEXT,
+      model TEXT,
+      warranty_end TEXT,
+      last_service TEXT,
+      extended_end TEXT,
+      next_service TEXT,
+      source TEXT,
+      updated_at TEXT NOT NULL,
+      UNIQUE(owner_id, chassis)
+    );
+    INSERT INTO customers_owned (
+      id, owner_id, chassis, registration, name, mobile, model, warranty_end, last_service, extended_end, next_service, source, updated_at
+    )
+    SELECT id, COALESCE(owner_id, 0), chassis, registration, name, mobile, model, warranty_end, last_service, extended_end, next_service, source, updated_at
+    FROM customers;
+    DROP TABLE customers;
+    ALTER TABLE customers_owned RENAME TO customers;
+    PRAGMA foreign_keys = ON;
+  `);
+}
 
 const defaults = {
   dealership: "Akar Tata, Pune",
@@ -99,9 +166,33 @@ export function setSetting(key, value) {
   ).run(key, String(value));
 }
 
-export function getSettings() {
-  const rows = db.prepare("SELECT key, value FROM settings").all();
+export function ensureUserSettings(userId) {
+  const insert = db.prepare("INSERT OR IGNORE INTO user_settings (user_id, key, value) VALUES (?, ?, ?)");
+  Object.entries({
+    ...defaults,
+    publicBaseUrl: getSetting("publicBaseUrl") || defaults.publicBaseUrl,
+    dealership: getSetting("dealership") || defaults.dealership,
+    whatsappName: getSetting("whatsappName") || defaults.whatsappName,
+    reminderWindowDays: getSetting("reminderWindowDays") || defaults.reminderWindowDays,
+    serviceIntervalDays: getSetting("serviceIntervalDays") || defaults.serviceIntervalDays,
+  }).forEach(([key, value]) => insert.run(userId, key, value));
+}
+
+export function getUserSettings(userId) {
+  ensureUserSettings(userId);
+  const rows = db.prepare("SELECT key, value FROM user_settings WHERE user_id = ?").all(userId);
   return Object.fromEntries(rows.map((row) => [row.key, row.value]));
+}
+
+export function setUserSetting(userId, key, value) {
+  db.prepare(
+    "INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value"
+  ).run(userId, key, String(value));
+}
+
+export function assignOrphanRows(ownerId) {
+  db.prepare("UPDATE customers SET owner_id = ? WHERE owner_id = 0").run(ownerId);
+  db.prepare("UPDATE campaigns SET owner_id = ? WHERE owner_id = 0").run(ownerId);
 }
 
 export function nowIso() {

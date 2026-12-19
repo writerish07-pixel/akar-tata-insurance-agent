@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Sign in · Akar Tata Service desk</title>
+    <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="/styles.css" />
+  </head>
+  <body class="book-page">
+    <section class="book-card login-card">
+      <p class="eyebrow">Akar Tata · PCBU</p>
+      <h1>Service desk sign in</h1>
+      <p class="muted">Use your user id and password. If that fails, paste a JWT token.</p>
+      <form id="login-form" class="login-form">
+        <label>User id <input name="userId" autocomplete="username" /></label>
+        <label>Password <input name="password" type="password" autocomplete="current-password" /></label>
+        <label>JWT token <input name="token" autocomplete="off" placeholder="Used if user id and password fail" /></label>
+        <button type="submit" class="btn wide">Sign in</button>
+      </form>
+      <p class="hint" id="login-status"></p>
+    </section>
+    <script src="/login.js"></script>
+  </body>
+</html>

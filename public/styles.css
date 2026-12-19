@@ -406,6 +406,39 @@ th {
   box-shadow: var(--shadow);
 }
 
+.login-card h1,
+.book-card h1 {
+  margin: 0.2rem 0 0.6rem;
+}
+
+.login-form {
+  display: grid;
+  gap: 0.7rem;
+  margin-top: 1rem;
+}
+
+.login-form label {
+  display: grid;
+  gap: 0.25rem;
+  font-size: 0.85rem;
+  color: var(--muted);
+}
+
+.login-form input {
+  width: 100%;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  color: var(--ink);
+  background: #f8fafc;
+}
+
+.sidebar-foot .btn.ghost {
+  color: #fff;
+  border-color: rgba(255, 255, 255, 0.28);
+}
+
 .file-btn {
   display: inline-flex;
   align-items: center;
