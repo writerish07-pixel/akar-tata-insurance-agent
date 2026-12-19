@@ -1,0 +1,116 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Service reminders</title>
+    <link rel="icon" href="favicon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="styles.css" />
+  </head>
+  <body>
+    <header class="topbar">
+      <div>
+        <p class="eyebrow">Akar Tata · PCBU service</p>
+        <h1>Service reminders</h1>
+      </div>
+      <p class="privacy">No Tata login. Data stays in this browser.</p>
+    </header>
+
+    <main>
+      <section class="panel import-panel" aria-labelledby="import-heading">
+        <div class="panel-head">
+          <h2 id="import-heading">Import Insights export</h2>
+          <p>
+            Upload a CSV from Service Marketing reports, or load the sample file.
+            Headers such as chassis, customer, mobile, warranty end, last service,
+            and model are recognised automatically.
+          </p>
+        </div>
+        <div class="import-actions">
+          <label class="file-btn">
+            Upload CSV
+            <input id="csv-file" type="file" accept=".csv,text/csv" />
+          </label>
+          <button type="button" id="load-sample" class="btn secondary">Load sample data</button>
+          <a class="btn ghost" href="sample/insights-service-export.csv" download>Download sample CSV</a>
+          <button type="button" id="clear-data" class="btn ghost">Clear local data</button>
+        </div>
+        <p id="import-status" class="status-line" role="status"></p>
+        <div id="mapper" class="mapper hidden"></div>
+      </section>
+
+      <section class="stats" id="stats" aria-label="Due summary"></section>
+
+      <section class="panel" aria-labelledby="due-heading">
+        <div class="toolbar">
+          <div>
+            <h2 id="due-heading">Due soon</h2>
+            <p id="list-caption" class="muted">Load data to see vehicles that need a call.</p>
+          </div>
+          <div class="filters">
+            <label>
+              Search
+              <input id="search" type="search" placeholder="Customer, chassis, mobile" />
+            </label>
+            <label>
+              Status
+              <select id="status-filter">
+                <option value="open">Open (pending + contacted)</option>
+                <option value="pending">Pending</option>
+                <option value="contacted">Contacted</option>
+                <option value="done">Done</option>
+                <option value="all">All</option>
+              </select>
+            </label>
+            <label>
+              Window
+              <select id="horizon">
+                <option value="30">30 days</option>
+                <option value="60">60 days</option>
+                <option value="90" selected>90 days</option>
+                <option value="180">180 days</option>
+              </select>
+            </label>
+            <label>
+              Service interval
+              <select id="interval">
+                <option value="90">90 days</option>
+                <option value="180" selected>180 days</option>
+                <option value="365">365 days</option>
+              </select>
+            </label>
+          </div>
+        </div>
+
+        <nav class="tabs" aria-label="Reminder lists">
+          <button type="button" class="tab active" data-list="all">All due</button>
+          <button type="button" class="tab" data-list="warranty">Warranty ending</button>
+          <button type="button" class="tab" data-list="service">Service due</button>
+          <button type="button" class="tab" data-list="extended">Extended warranty</button>
+        </nav>
+
+        <div id="empty" class="empty">
+          <p>No vehicles loaded yet.</p>
+          <p class="muted">Upload a CSV or load the sample export to start calling.</p>
+        </div>
+        <div id="cards" class="cards"></div>
+        <div class="table-wrap">
+          <table id="table" class="hidden">
+            <thead>
+              <tr>
+                <th>Customer</th>
+                <th>Vehicle</th>
+                <th>Due</th>
+                <th>Status</th>
+                <th>Call</th>
+              </tr>
+            </thead>
+            <tbody id="table-body"></tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+
+    <script src="app.js"></script>
+  </body>
+</html>
