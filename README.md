@@ -27,6 +27,8 @@ Optional: set `JWT_SECRET`. If it is blank, the server stores a generated secret
 
 After admin sign-in, paste the Tata Insights JWT in **Connection and settings**. The server stores that token and does not show it back. Customer fetch uses the saved token when it is set, then `TATA_INSIGHTS_TOKEN` if the saved token is blank.
 
+Admin then sets **From date** and **To date** and clicks **Sync customers**. The server opens the Insights portal at `https://insights.inservices.pv.tatamotors/analytics/saw.dll?PortalGo`, follows **PCBU Service > Service Marketing > Next Service Type Report**, fills **Next Service Date Between** with that period, and loads the customers whose service is due in the selected dates. If the portal cannot be reached from the server, the sync shows a clear failure and CSV or Excel upload still works. This app does not store a Tata password.
+
 On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
 
 - **Dashboard:** due customers, reminder campaigns, CSV or Excel import, connection settings
@@ -40,7 +42,7 @@ Set `BOTSPACE_API_KEY` and `BOTSPACE_CHANNEL_ID` to send through Botspace. `BOTS
 
 If Botspace is not configured, Meta Cloud API can still be used with `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`.
 
-Tata Insights credentials stay on the server. An admin can save the Insights JWT in settings. `TATA_INSIGHTS_TOKEN` remains a fallback if no JWT is saved. Live portal fetch stays off unless `TATA_INSIGHTS_LIVE=1`. This app does not log in to the Tata portal, and it does not open a report page until that page is confirmed. Without a successful live fetch, import a CSV or Excel file, or load the sample file.
+Tata Insights credentials stay on the server. An admin can save the Insights JWT in settings. `TATA_INSIGHTS_TOKEN` remains a fallback if no JWT is saved. When a JWT is saved, **Sync customers** uses the chosen Next Service Date range on the confirmed report. This app does not log in to the Tata portal with a password. Without a successful live fetch, import a CSV or Excel file, or load the sample file.
 
 The earlier visual mockup remains in [`mockup/`](mockup/).
 
@@ -56,7 +58,12 @@ Open [http://127.0.0.1:8080](http://127.0.0.1:8080). That page does not log in t
 
 ## What to export
 
-Insights report names this project is built around:
+When live fetch is blocked, export this Insights report on a dealership PC:
+
+- Path: PCBU Service > Service Marketing > Next Service Type Report
+- Filter: Next Service Date Between, then OK
+
+Older Service Marketing reports can still be uploaded:
 
 - Warranty End Date
 - VAS and Service Leak
