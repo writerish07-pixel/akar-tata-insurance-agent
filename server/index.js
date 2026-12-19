@@ -186,7 +186,12 @@ async function sendReminder(customer, campaignId = null) {
   const token = ensureToken(customer.id);
   const body = reminderText(customer, token);
   const url = bookingUrl(token);
-  const result = await sendWhatsApp({ mobile: customer.mobile, body: `${body} ${url}`, bookingUrl: url });
+  const result = await sendWhatsApp({
+    mobile: customer.mobile,
+    body: `${body} ${url}`,
+    bookingUrl: url,
+    useTemplate: true,
+  });
   recordMessage({
     customerId: customer.id,
     direction: "out",
