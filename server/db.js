@@ -94,6 +94,17 @@ db.exec(`
     value TEXT NOT NULL,
     PRIMARY KEY (user_id, key)
   );
+
+  CREATE TABLE IF NOT EXISTS upload_keys (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL,
+    key_hash TEXT NOT NULL UNIQUE,
+    key_prefix TEXT NOT NULL,
+    label TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    last_used_at TEXT,
+    revoked INTEGER NOT NULL DEFAULT 0
+  );
 `);
 
 function columnNames(table) {

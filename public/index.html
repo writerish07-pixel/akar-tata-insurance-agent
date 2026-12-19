@@ -137,6 +137,29 @@
                   Upload a CSV or Excel file with the same customer columns. WhatsApp tokens stay in server environment variables.
                 </p>
               </section>
+
+              <section class="panel admin-only hidden" id="upload-keys-panel" aria-labelledby="upload-keys-heading">
+                <div class="panel-head">
+                  <h3 id="upload-keys-heading">Office PC connector</h3>
+                </div>
+                <p class="hint">
+                  Create an upload key for the office PC that can already open Insights. The key is shown once. Paste it into the connector. Tata login stays on that PC.
+                </p>
+                <form class="settings" id="upload-key-form">
+                  <label class="span-2">Key label <input name="label" maxlength="80" placeholder="Office PC" /></label>
+                </form>
+                <div class="settings-actions">
+                  <button type="submit" form="upload-key-form" class="btn small" id="create-upload-key">Create upload key</button>
+                </div>
+                <div class="new-key hidden" id="new-upload-key-box">
+                  <p class="hint">Copy this key now. It will not be shown again.</p>
+                  <input id="new-upload-key" readonly />
+                  <div class="settings-actions">
+                    <button type="button" class="btn ghost small" id="copy-upload-key">Copy key</button>
+                  </div>
+                </div>
+                <ul class="key-list" id="upload-key-list"></ul>
+              </section>
             </div>
           </div>
         </section>

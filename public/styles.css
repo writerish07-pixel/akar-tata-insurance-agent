@@ -488,6 +488,37 @@ th {
   margin: 0.75rem 0 0;
 }
 
+.new-key input {
+  width: 100%;
+  margin-top: 0.5rem;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  padding: 0.5rem 0.65rem;
+  font: inherit;
+  color: var(--ink);
+  background: #f8fafc;
+}
+
+.key-list {
+  list-style: none;
+  margin: 0.85rem 0 0;
+  padding: 0;
+  display: grid;
+  gap: 0.55rem;
+}
+
+.key-list li {
+  display: grid;
+  gap: 0.15rem;
+  border-top: 1px solid var(--line);
+  padding-top: 0.55rem;
+}
+
+.key-list .btn {
+  justify-self: start;
+  margin-top: 0.25rem;
+}
+
 .inbox {
   display: grid;
   grid-template-columns: 300px 1fr;

@@ -25,6 +25,13 @@ import {
   saveInsightsToken,
   validateDateRange,
 } from "./insights.js";
+import {
+  createUploadKey,
+  listUploadKeys,
+  revokeUploadKey,
+  uploadKeyFromRequest,
+  userFromUploadKey,
+} from "./upload-keys.js";
 import { parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -408,6 +415,36 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  const connectorUser = (() => {
+    const session = currentUser(req);
+    if (session && session.role === "admin") return session;
+    return userFromUploadKey(uploadKeyFromRequest(req));
+  })();
+
+  if (req.method === "GET" && pathname === "/api/connector/status") {
+    if (!connectorUser) {
+      send(res, 401, { error: "Admin session or a valid upload key is required" });
+      return;
+    }
+    send(res, 200, {
+      ok: true,
+      userId: connectorUser.user_id,
+      role: connectorUser.role,
+    });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/connector/upload") {
+    if (!connectorUser) {
+      send(res, 401, { error: "Admin session or a valid upload key is required" });
+      return;
+    }
+    const { vehicles, skipped, source } = await importUpload(connectorUser, req);
+    upsertVehicles(connectorUser.id, vehicles, source === "xlsx" ? "connector-xlsx" : "connector-csv");
+    send(res, 200, { imported: vehicles.length, skipped, source, ownerId: connectorUser.id });
+    return;
+  }
+
   const bookMatch = pathname.match(/^\/api\/book\/([a-f0-9]+)$/);
   if (bookMatch && req.method === "GET") {
     const row = db.prepare("SELECT * FROM booking_tokens WHERE token = ?").get(bookMatch[1]);
@@ -533,6 +570,32 @@ async function handleApi(req, res, url) {
       db.prepare("UPDATE users SET active = ? WHERE id = ?").run(body.active ? 1 : 0, target.id);
     }
     send(res, 200, { user: publicUser(findUserById(target.id)) });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/upload-keys") {
+    if (!requireAdmin(user, res)) return;
+    send(res, 200, { keys: listUploadKeys(user.id) });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/upload-keys") {
+    if (!requireAdmin(user, res)) return;
+    const body = parseJson(await readBody(req));
+    const created = createUploadKey(user.id, body.label);
+    send(res, 200, { key: created });
+    return;
+  }
+
+  const revokeKey = pathname.match(/^\/api\/upload-keys\/(\d+)\/revoke$/);
+  if (req.method === "POST" && revokeKey) {
+    if (!requireAdmin(user, res)) return;
+    const revoked = revokeUploadKey(user.id, revokeKey[1]);
+    if (!revoked) {
+      send(res, 404, { error: "Upload key not found" });
+      return;
+    }
+    send(res, 200, { key: revoked });
     return;
   }
 

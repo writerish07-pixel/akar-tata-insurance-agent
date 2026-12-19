@@ -1,0 +1,15 @@
+{
+  "name": "akar-tata-office-connector",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test connector.test.js"
+  },
+  "optionalDependencies": {
+    "playwright": "^1.49.0"
+  }
+}
