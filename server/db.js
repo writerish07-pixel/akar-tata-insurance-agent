@@ -79,6 +79,8 @@ db.exec(`
     slot_date TEXT NOT NULL,
     slot_time TEXT NOT NULL,
     status TEXT NOT NULL,
+    arrival TEXT NOT NULL DEFAULT 'waiting',
+    confirmed_at TEXT,
     created_at TEXT NOT NULL,
     FOREIGN KEY (customer_id) REFERENCES customers(id)
   );
@@ -124,6 +126,15 @@ function ensureColumn(table, name, definition) {
 
 ensureColumn("customers", "owner_id", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("campaigns", "owner_id", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("bookings", "arrival", "TEXT NOT NULL DEFAULT 'waiting'");
+ensureColumn("bookings", "confirmed_at", "TEXT");
+
+// Customer bookings used to be stored as confirmed without a staff confirm step.
+db.exec(`
+  UPDATE bookings
+  SET status = 'booked', arrival = COALESCE(NULLIF(arrival, ''), 'waiting')
+  WHERE status = 'confirmed' AND (confirmed_at IS NULL OR confirmed_at = '')
+`);
 
 if (!/UNIQUE\s*\(\s*owner_id\s*,\s*chassis\s*\)/i.test(tableSql("customers"))) {
   db.exec(`

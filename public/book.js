@@ -44,7 +44,8 @@ async function load() {
   const customer = data.customer;
   meta.textContent = `${customer.name} · ${customer.model} · ${customer.registration || customer.chassis} · ${data.dealership}`;
   if (data.booking) {
-    statusEl.textContent = `Already booked for ${data.booking.slot_date} at ${data.booking.slot_time}.`;
+    const bookingStatus = data.booking.status === "confirmed" ? "Confirmed" : "Booked";
+    statusEl.textContent = `${bookingStatus} for ${data.booking.slot_date} at ${data.booking.slot_time}.`;
   }
   slots = data.slots;
   renderSlots();
@@ -76,7 +77,7 @@ confirmBtn.addEventListener("click", async () => {
     statusEl.textContent = data.error || "Could not save the booking.";
     return;
   }
-  statusEl.textContent = `Booked for ${data.date} at ${data.time}. The workshop inbox has this confirmation.`;
+  statusEl.textContent = `Booked for ${data.date} at ${data.time}. The workshop will confirm this slot.`;
   confirmBtn.disabled = true;
 });
 

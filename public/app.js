@@ -104,7 +104,33 @@ function statusLabel(status) {
   if (status === "due") return "Due soon";
   if (status === "overdue") return "Overdue";
   if (status === "booked") return "Booked";
+  if (status === "confirmed") return "Confirmed";
   return status;
+}
+
+function arrivalLabel(arrival) {
+  if (arrival === "arrived") return "Arrived";
+  if (arrival === "not_arrived") return "Not arrived";
+  return "Waiting";
+}
+
+function arrivalButtons(customerId, arrival) {
+  return ["waiting", "arrived", "not_arrived"]
+    .map(
+      (value) =>
+        `<button type="button" class="btn ghost small${arrival === value ? " active-arrival" : ""}" data-arrival="${escapeHtml(value)}" data-customer="${customerId}">${arrivalLabel(value)}</button>`
+    )
+    .join("");
+}
+
+function bookingCell(row) {
+  if (!row.booking) return escapeHtml(row.lastReminder);
+  const bookingLabel = row.booking.status === "confirmed" ? "Confirmed" : "Booked";
+  return `<div class="booking-cell">
+    <span>${escapeHtml(bookingLabel)} ${escapeHtml(row.booking.date)} ${escapeHtml(row.booking.time)}</span>
+    <span class="tag ${escapeHtml(row.booking.arrival)}">${escapeHtml(arrivalLabel(row.booking.arrival))}</span>
+    <div class="arrival-row">${arrivalButtons(row.id, row.booking.arrival)}</div>
+  </div>`;
 }
 
 async function loadDashboard() {
@@ -119,6 +145,11 @@ async function loadDashboard() {
   document.getElementById("stat-overdue").textContent = data.stats.overdue;
   document.getElementById("stat-campaigns").textContent = data.stats.campaignsLive;
   document.getElementById("stat-unread").textContent = data.stats.unread;
+  document.getElementById("stat-booked").textContent = data.stats.booked || 0;
+  document.getElementById("stat-confirmed").textContent = data.stats.confirmed || 0;
+  document.getElementById("stat-waiting").textContent = data.stats.waiting || 0;
+  document.getElementById("stat-arrived").textContent = data.stats.arrived || 0;
+  document.getElementById("stat-not-arrived").textContent = `${data.stats.notArrived || 0} not arrived`;
 
   const banner = document.getElementById("mode-banner");
   banner.textContent = `${data.connections.insights.detail} ${data.connections.whatsapp.detail}`;
@@ -159,7 +190,7 @@ async function loadDashboard() {
         <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
         <td>${escapeHtml(row.model)} · ${escapeHtml(row.registration || row.chassis)}</td>
         <td><span class="tag ${escapeHtml(row.status)}">${statusLabel(row.status)}</span><br />${escapeHtml(row.dueDate || "—")}</td>
-        <td>${escapeHtml(row.booking ? `Booked ${row.booking.date} ${row.booking.time}` : row.lastReminder)}</td>
+        <td>${bookingCell(row)}</td>
         <td>
           <button type="button" class="btn ghost small" data-remind="${row.id}">Remind</button>
           <button type="button" class="btn ghost small" data-open-crm="${row.id}">Open chat</button>
@@ -206,7 +237,9 @@ function renderThreads() {
       (thread) => `<button type="button" class="thread ${thread.id === state.activeThreadId ? "active" : ""}" data-thread="${thread.id}">
         <strong>${escapeHtml(thread.name)} ${thread.unread ? `<span class="unread">${thread.unread}</span>` : ""}</strong>
         <span>${escapeHtml(thread.preview)}</span>
-        <em>${thread.lastDir === "inbound" ? "Inbound" : "Outbound"} · ${escapeHtml(thread.vehicle)}</em>
+        <em>${thread.lastDir === "inbound" ? "Inbound" : "Outbound"} · ${escapeHtml(thread.vehicle)}${
+          thread.booking ? ` · ${thread.booking.status === "confirmed" ? "Confirmed" : "Booked"} · ${arrivalLabel(thread.booking.arrival)}` : ""
+        }</em>
       </button>`
     )
     .join("");
@@ -216,6 +249,18 @@ async function loadThread(id) {
   state.activeThreadId = Number(id);
   const data = await api(`/api/threads/${id}`);
   document.getElementById("thread-head").innerHTML = `<h3>${escapeHtml(data.customer.name)}</h3><p>${escapeHtml(data.customer.mobile || "No mobile")} · ${escapeHtml(data.customer.model)} · ${escapeHtml(data.customer.registration || data.customer.chassis)}</p>`;
+  const bookingBar = document.getElementById("booking-bar");
+  if (data.customer.booking) {
+    const booking = data.customer.booking;
+    const bookingLabel = booking.status === "confirmed" ? "Confirmed" : "Booked";
+    bookingBar.classList.remove("hidden");
+    bookingBar.innerHTML = `<p>${escapeHtml(bookingLabel)} for ${escapeHtml(booking.date)} at ${escapeHtml(booking.time)} · Arrival: ${escapeHtml(arrivalLabel(booking.arrival))}</p>
+      ${booking.status === "booked" ? `<button type="button" class="btn small" data-confirm-booking="${data.customer.id}">Confirm booking</button>` : ""}
+      ${arrivalButtons(data.customer.id, booking.arrival)}`;
+  } else {
+    bookingBar.classList.add("hidden");
+    bookingBar.innerHTML = "";
+  }
   document.getElementById("messages").innerHTML = data.messages
     .map(
       (msg) => `<article class="msg ${msg.direction}">
@@ -259,9 +304,38 @@ document.querySelectorAll("[data-due]").forEach((btn) => {
   });
 });
 
+async function markArrival(customerId, arrival) {
+  await api(`/api/customers/${customerId}/arrival`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ arrival }),
+  });
+  showToast(`Arrival marked ${arrivalLabel(arrival).toLowerCase()}.`);
+  await loadDashboard();
+  if (state.activeThreadId === Number(customerId) && currentScreen() === "crm") {
+    await loadThread(customerId);
+    await loadThreads();
+  }
+}
+
+async function confirmBooking(customerId) {
+  const result = await api(`/api/customers/${customerId}/confirm-booking`, { method: "POST" });
+  showToast(
+    result.mode === "local"
+      ? "Booking confirmed. Confirmation recorded in local WhatsApp mode."
+      : "Booking confirmed. Confirmation sent."
+  );
+  await loadDashboard();
+  if (state.activeThreadId === Number(customerId)) {
+    await loadThread(customerId);
+    await loadThreads();
+  }
+}
+
 document.getElementById("due-body").addEventListener("click", async (event) => {
   const remind = event.target.closest("[data-remind]");
   const open = event.target.closest("[data-open-crm]");
+  const arrival = event.target.closest("[data-arrival]");
   if (remind) {
     const result = await api(`/api/customers/${remind.dataset.remind}/remind`, { method: "POST" });
     showToast(result.result.mode === "local" ? "Reminder recorded in local WhatsApp mode." : "Reminder sent.");
@@ -271,6 +345,16 @@ document.getElementById("due-body").addEventListener("click", async (event) => {
     state.activeThreadId = Number(open.dataset.openCrm);
     location.hash = "#crm";
   }
+  if (arrival) {
+    await markArrival(arrival.dataset.customer, arrival.dataset.arrival);
+  }
+});
+
+document.getElementById("booking-bar").addEventListener("click", async (event) => {
+  const confirm = event.target.closest("[data-confirm-booking]");
+  const arrival = event.target.closest("[data-arrival]");
+  if (confirm) await confirmBooking(confirm.dataset.confirmBooking);
+  if (arrival) await markArrival(arrival.dataset.customer, arrival.dataset.arrival);
 });
 
 document.getElementById("sync-insights").addEventListener("click", async () => {
