@@ -18,7 +18,11 @@ On first start the server loads the sample Insights CSV into a local SQLite data
 - **CRM:** outbound reminders, inbound replies, staff replies
 - **Customer:** `/book/<token>` slot booking from the WhatsApp Booking button
 
-WhatsApp runs in **local mode** until `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID` are set on the server. Local mode records messages in the database so the CRM still works.
+WhatsApp runs in **local mode** until Botspace credentials are set on the server. Local mode records messages in the database so the CRM still works.
+
+Set `BOTSPACE_API_KEY` and `BOTSPACE_CHANNEL_ID` to send through Botspace. Also set `BOTSPACE_TEMPLATE_ID` to an approved reminder template whose first variable is the booking URL. CRM replies include the booking link in the message text. Point the Botspace callback URL at `/webhooks/whatsapp`.
+
+If Botspace is not configured, Meta Cloud API can still be used with `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`.
 
 Tata Insights credentials, if used, stay in server environment variables. Live portal fetch stays off unless `TATA_INSIGHTS_LIVE=1`. Without a successful live fetch, import a CSV or load the sample file. See [`.env.example`](.env.example). Do not commit secrets.
 
