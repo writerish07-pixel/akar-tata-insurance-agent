@@ -186,8 +186,18 @@ function decorateCustomer(customer) {
   };
 }
 
+function workshopOwnerId(user) {
+  if (user.role === "admin") return user.id;
+  const admin = db.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1 ORDER BY id LIMIT 1").get();
+  return admin ? admin.id : user.id;
+}
+
+function dataOwnerId(user) {
+  return workshopOwnerId(user);
+}
+
 function ownedCustomer(user, customerId) {
-  return db.prepare("SELECT * FROM customers WHERE id = ? AND owner_id = ?").get(Number(customerId), user.id);
+  return db.prepare("SELECT * FROM customers WHERE id = ? AND owner_id = ?").get(Number(customerId), dataOwnerId(user));
 }
 
 function listDue(ownerId, filter = "all") {
@@ -319,6 +329,16 @@ function openSlots() {
   return { days, times, taken: [] };
 }
 
+function bookingStats(rows) {
+  return {
+    booked: rows.filter((row) => row.booking).length,
+    confirmed: rows.filter((row) => row.booking && row.booking.status === "confirmed").length,
+    arrived: rows.filter((row) => row.booking && row.booking.arrival === "arrived").length,
+    waiting: rows.filter((row) => row.booking && row.booking.arrival === "waiting").length,
+    notArrived: rows.filter((row) => row.booking && row.booking.arrival === "not_arrived").length,
+  };
+}
+
 function dashboardPayload(user, filter) {
   const due = listDue(user.id, filter === "all" ? "all" : filter);
   const allDue = listDue(user.id, "all");
@@ -331,11 +351,7 @@ function dashboardPayload(user, filter) {
       overdue: allDue.filter((row) => row.status === "overdue").length,
       campaignsLive: campaigns.filter((row) => row.status === "sent" || row.status === "live").length,
       unread,
-      booked: allDue.filter((row) => row.booking).length,
-      confirmed: allDue.filter((row) => row.booking && row.booking.status === "confirmed").length,
-      arrived: allDue.filter((row) => row.booking && row.booking.arrival === "arrived").length,
-      waiting: allDue.filter((row) => row.booking && row.booking.arrival === "waiting").length,
-      notArrived: allDue.filter((row) => row.booking && row.booking.arrival === "not_arrived").length,
+      ...bookingStats(allDue),
     },
     customers: due,
     campaigns,
@@ -344,6 +360,21 @@ function dashboardPayload(user, filter) {
       insights: insightsStatus(),
       whatsapp: whatsappStatus(),
     },
+  };
+}
+
+function crmPayload(user) {
+  const ownerId = dataOwnerId(user);
+  const bookings = listDue(ownerId, "booked");
+  const unread = threadSummaries(ownerId).reduce((sum, thread) => sum + thread.unread, 0);
+  return {
+    user: publicUser(user),
+    stats: {
+      unread,
+      ...bookingStats(bookings),
+    },
+    bookings,
+    whatsapp: whatsappStatus(),
   };
 }
 
@@ -396,6 +427,12 @@ function serveStatic(req, res, url) {
 function requireAdmin(user, res) {
   if (user.role === "admin") return true;
   send(res, 403, { error: "Admin access is required" });
+  return false;
+}
+
+function requireStaff(user, res) {
+  if (user.role !== "admin") return true;
+  send(res, 403, { error: "CRM staff access is required" });
   return false;
 }
 
@@ -535,7 +572,14 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "GET" && pathname === "/api/dashboard") {
+    if (!requireAdmin(user, res)) return;
     send(res, 200, dashboardPayload(user, url.searchParams.get("filter") || "all"));
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/crm") {
+    if (!requireStaff(user, res)) return;
+    send(res, 200, crmPayload(user));
     return;
   }
 
@@ -624,6 +668,7 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "POST" && pathname === "/api/import/sample") {
+    if (!requireAdmin(user, res)) return;
     const csv = readFileSync(samplePath, "utf8");
     const { vehicles, skipped } = vehiclesFromCsv(csv);
     upsertVehicles(user.id, vehicles, "sample");
@@ -632,6 +677,7 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "POST" && (pathname === "/api/import/csv" || pathname === "/api/import/file")) {
+    if (!requireAdmin(user, res)) return;
     const { vehicles, skipped, source } = await importUpload(user, req);
     upsertVehicles(user.id, vehicles, source);
     send(res, 200, { imported: vehicles.length, skipped, source });
@@ -639,6 +685,7 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "POST" && pathname === "/api/insights/sync") {
+    if (!requireAdmin(user, res)) return;
     const body = parseJson(await readBody(req));
     if (user.role === "admin" && (body.fromDate || body.toDate)) {
       const range = validateDateRange(body.fromDate, body.toDate);
@@ -676,6 +723,7 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "PATCH" && pathname === "/api/settings") {
+    if (!requireAdmin(user, res)) return;
     const body = parseJson(await readBody(req));
     ["dealership", "whatsappName", "reminderWindowDays", "serviceIntervalDays", "publicBaseUrl"].forEach((key) => {
       if (body[key] != null && body[key] !== "") setUserSetting(user.id, key, body[key]);
@@ -700,6 +748,7 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "POST" && pathname === "/api/campaigns") {
+    if (!requireAdmin(user, res)) return;
     const body = parseJson(await readBody(req));
     const name = String(body.name || "Service reminders").trim();
     const audience = ["due", "overdue", "all"].includes(body.audience) ? body.audience : "due";
@@ -712,6 +761,7 @@ async function handleApi(req, res, url) {
 
   const sendCampaign = pathname.match(/^\/api\/campaigns\/(\d+)\/send$/);
   if (req.method === "POST" && sendCampaign) {
+    if (!requireAdmin(user, res)) return;
     const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ? AND owner_id = ?").get(Number(sendCampaign[1]), user.id);
     if (!campaign) {
       send(res, 404, { error: "Campaign not found" });
@@ -737,6 +787,7 @@ async function handleApi(req, res, url) {
 
   const confirmBooking = pathname.match(/^\/api\/customers\/(\d+)\/confirm-booking$/);
   if (req.method === "POST" && confirmBooking) {
+    if (!requireStaff(user, res)) return;
     const customer = ownedCustomer(user, confirmBooking[1]);
     if (!customer) {
       send(res, 404, { error: "Customer not found" });
@@ -776,6 +827,7 @@ async function handleApi(req, res, url) {
 
   const arrivalMatch = pathname.match(/^\/api\/customers\/(\d+)\/arrival$/);
   if (req.method === "POST" && arrivalMatch) {
+    if (!requireStaff(user, res)) return;
     const customer = ownedCustomer(user, arrivalMatch[1]);
     if (!customer) {
       send(res, 404, { error: "Customer not found" });
@@ -799,6 +851,7 @@ async function handleApi(req, res, url) {
 
   const remindOne = pathname.match(/^\/api\/customers\/(\d+)\/remind$/);
   if (req.method === "POST" && remindOne) {
+    if (!requireAdmin(user, res)) return;
     const customer = ownedCustomer(user, remindOne[1]);
     if (!customer) {
       send(res, 404, { error: "Customer not found" });
@@ -810,12 +863,14 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "GET" && pathname === "/api/threads") {
-    send(res, 200, { threads: threadSummaries(user.id), whatsapp: whatsappStatus() });
+    if (!requireStaff(user, res)) return;
+    send(res, 200, { threads: threadSummaries(dataOwnerId(user)), whatsapp: whatsappStatus() });
     return;
   }
 
   const threadMatch = pathname.match(/^\/api\/threads\/(\d+)$/);
   if (req.method === "GET" && threadMatch) {
+    if (!requireStaff(user, res)) return;
     const customer = ownedCustomer(user, threadMatch[1]);
     if (!customer) {
       send(res, 404, { error: "Customer not found" });
@@ -843,6 +898,7 @@ async function handleApi(req, res, url) {
 
   const replyMatch = pathname.match(/^\/api\/threads\/(\d+)\/reply$/);
   if (req.method === "POST" && replyMatch) {
+    if (!requireStaff(user, res)) return;
     const customer = ownedCustomer(user, replyMatch[1]);
     if (!customer) {
       send(res, 404, { error: "Customer not found" });
@@ -871,6 +927,7 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "POST" && pathname === "/api/dev/inbound") {
+    if (!requireStaff(user, res)) return;
     if (whatsappStatus().live) {
       send(res, 403, { error: "Local inbound simulation is only available in WhatsApp local mode." });
       return;
@@ -879,7 +936,7 @@ async function handleApi(req, res, url) {
     const customer = body.customerId
       ? ownedCustomer(user, body.customerId)
       : findCustomerByMobile(body.mobile);
-    if (!customer || customer.owner_id !== user.id) {
+    if (!customer || customer.owner_id !== dataOwnerId(user)) {
       send(res, 404, { error: "Customer not found" });
       return;
     }
@@ -900,6 +957,7 @@ async function handleApi(req, res, url) {
 
   const previewMatch = pathname.match(/^\/api\/customers\/(\d+)\/preview$/);
   if (req.method === "GET" && previewMatch) {
+    if (!requireAdmin(user, res)) return;
     const customer = ownedCustomer(user, previewMatch[1]);
     if (!customer) {
       send(res, 404, { error: "Customer not found" });

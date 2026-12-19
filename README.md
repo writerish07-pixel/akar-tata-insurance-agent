@@ -4,7 +4,7 @@ Dealership tools for Tata Motors PCBU service follow-up.
 
 ## Service desk (frontend + backend)
 
-The working app is the Node service desk: sign-in, per-user dashboards, CRM WhatsApp inbox, and customer Booking page.
+The working app is the Node service desk: sign-in, an admin dashboard, a separate CRM dashboard, and the customer Booking page.
 
 ```bash
 npm start
@@ -19,28 +19,32 @@ Set these on the server, then start or restart:
 - `ADMIN_USER_ID`
 - `ADMIN_PASSWORD`
 
-The server creates that admin if no admin exists yet. After that, the admin signs in and creates other users from **Users**. Each user gets a separate dashboard and customer list. See [`.env.example`](.env.example). Do not commit secrets.
+The server creates that admin if no admin exists yet. After that, the admin signs in and creates CRM staff from **Users**. Staff sign in to the CRM dashboard. See [`.env.example`](.env.example). Do not commit secrets.
 
 Sign in with user id and password.
 
 Optional: set `JWT_SECRET`. If it is blank, the server stores a generated secret in SQLite. The server issues that session token after a successful password login. It is not a sign-in field.
 
-After admin sign-in, paste the Tata Insights JWT in **Connection and settings**. The server stores that token and does not show it back. Customer fetch uses the saved token when it is set, then `TATA_INSIGHTS_TOKEN` if the saved token is blank.
+After admin sign-in, paste the Tata Insights JWT in **Settings → Connections**. The server stores that token and does not show it back. Customer fetch uses the saved token when it is set, then `TATA_INSIGHTS_TOKEN` if the saved token is blank.
 
 Admin then sets **From date** and **To date** and clicks **Sync customers**. The server opens the Insights portal at `https://insights.inservices.pv.tatamotors/analytics/saw.dll?PortalGo`, follows **PCBU Service > Service Marketing > Next Service Type Report**, fills **Next Service Date Between** with that period, and loads the customers whose service is due in the selected dates. If the portal cannot be reached from the server, the sync shows a clear failure and CSV or Excel upload still works. This app does not store a Tata password.
 
-When Railway cannot open Insights, use the office PC connector. The admin creates an upload key in **Office PC connector**, then the office PC uploads the Next Service Type Report. See [`connector/README.md`](connector/README.md). Tata login stays on that PC.
+When Railway cannot open Insights, use the office PC connector. The admin creates an upload key in **Settings → Office PC**, then the office PC uploads the Next Service Type Report. See [`connector/README.md`](connector/README.md). Tata login stays on that PC.
 
 On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
 
-- **Dashboard:** due customers, booked and confirmed slots, arrival status, reminder campaigns, CSV or Excel import, connection settings
-- **Users:** admin creates user ids and passwords, resets passwords, and disables staff accounts
-- **CRM:** outbound reminders, inbound replies, staff replies, and booking confirmation
+- **Admin dashboard:** due customers, reminder campaigns, and read-only booked status
+- **Settings:** Workshop, Connections, Uploads, and Office PC tabs
+- **Users:** admin creates staff user ids and passwords, resets passwords, and disables staff accounts
+- **CRM dashboard:** booking confirmation, arrival, and inbox counts
+- **WhatsApp inbox:** customer replies, Confirm booking, and arrival
 - **Customer:** `/book/<token>` slot booking from the WhatsApp Booking button
 
-When a customer books a slot, the CRM inbox records that booking. Staff open the thread and click **Confirm booking**. The customer then gets a confirmation message. If Botspace or WhatsApp is not live, that message is recorded in the inbox in local mode.
+CRM staff can open the CRM dashboard and WhatsApp inbox. They cannot open admin Settings, Users, uploads, campaigns, or connections. Access details: [`CRM-ACCESS.md`](CRM-ACCESS.md).
 
-Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not arrived**. The dashboard shows booked, confirmed, and arrival status.
+When a customer books a slot, the CRM inbox records that booking. Staff open the CRM dashboard or thread and click **Confirm booking**. The customer then gets a confirmation message. If Botspace or WhatsApp is not live, that message is recorded in the inbox in local mode.
+
+Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not arrived**. The CRM dashboard shows booked, confirmed, and arrival status.
 
 WhatsApp runs in **local mode** until Botspace credentials are set on the server. Local mode records messages in the database so the CRM still works.
 

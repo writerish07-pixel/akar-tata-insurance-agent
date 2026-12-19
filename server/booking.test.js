@@ -67,15 +67,29 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
       body: { userId: "desk-admin", password: "local-test-pass" },
     });
     assert.equal(login.response.status, 200);
-    const token = login.data.token;
+    const adminToken = login.data.token;
 
-    const dashboard = await json(base, "/api/dashboard", { token });
+    const created = await json(base, "/api/users", {
+      method: "POST",
+      token: adminToken,
+      body: { userId: "crm-staff", password: "staff-pass" },
+    });
+    assert.equal(created.response.status, 200);
+
+    const staffLogin = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "crm-staff", password: "staff-pass" },
+    });
+    assert.equal(staffLogin.response.status, 200);
+    const staffToken = staffLogin.data.token;
+
+    const dashboard = await json(base, "/api/dashboard", { token: adminToken });
     assert.equal(dashboard.response.status, 200);
     assert.equal(dashboard.data.connections.whatsapp.mode, "local");
     const customer = dashboard.data.customers.find((row) => row.mobile);
     assert.ok(customer, "sample customer with a mobile is required");
 
-    const preview = await json(base, `/api/customers/${customer.id}/preview`, { token });
+    const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });
     assert.equal(preview.response.status, 200);
     const bookingToken = preview.data.token;
 
@@ -91,7 +105,7 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     assert.equal(booked.response.status, 200);
     assert.equal(booked.data.status, "booked");
 
-    const afterBook = await json(base, "/api/dashboard?filter=booked", { token });
+    const afterBook = await json(base, "/api/dashboard?filter=booked", { token: adminToken });
     const bookedRow = afterBook.data.customers.find((row) => row.id === customer.id);
     assert.ok(bookedRow);
     assert.equal(bookedRow.status, "booked");
@@ -101,21 +115,32 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     assert.equal(afterBook.data.stats.confirmed, 0);
     assert.equal(afterBook.data.stats.waiting, 1);
 
-    const thread = await json(base, `/api/threads/${customer.id}`, { token });
+    const crmBook = await json(base, "/api/crm", { token: staffToken });
+    assert.equal(crmBook.response.status, 200);
+    assert.equal(crmBook.data.stats.booked, 1);
+    assert.equal(crmBook.data.bookings[0].id, customer.id);
+
+    const thread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(thread.response.status, 200);
     assert.match(thread.data.messages.at(-1).body, /Please book/);
     assert.equal(thread.data.customer.booking.status, "booked");
 
+    const adminConfirm = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
+      method: "POST",
+      token: adminToken,
+    });
+    assert.equal(adminConfirm.response.status, 403);
+
     const confirmed = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",
-      token,
+      token: staffToken,
     });
     assert.equal(confirmed.response.status, 200);
     assert.equal(confirmed.data.mode, "local");
     assert.equal(confirmed.data.status, "recorded");
     assert.equal(confirmed.data.booking.status, "confirmed");
 
-    const afterConfirm = await json(base, `/api/threads/${customer.id}`, { token });
+    const afterConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     const confirmation = afterConfirm.data.messages.at(-1);
     assert.equal(confirmation.direction, "out");
     assert.equal(confirmation.status, "recorded");
@@ -124,13 +149,13 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
 
     const arrived = await json(base, `/api/customers/${customer.id}/arrival`, {
       method: "POST",
-      token,
+      token: staffToken,
       body: { arrival: "arrived" },
     });
     assert.equal(arrived.response.status, 200);
     assert.equal(arrived.data.booking.arrival, "arrived");
 
-    const afterArrive = await json(base, "/api/dashboard?filter=confirmed", { token });
+    const afterArrive = await json(base, "/api/dashboard?filter=confirmed", { token: adminToken });
     const confirmedRow = afterArrive.data.customers.find((row) => row.id === customer.id);
     assert.ok(confirmedRow);
     assert.equal(confirmedRow.status, "confirmed");
@@ -139,9 +164,13 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     assert.equal(afterArrive.data.stats.confirmed, 1);
     assert.equal(afterArrive.data.stats.arrived, 1);
 
+    const crmArrive = await json(base, "/api/crm", { token: staffToken });
+    assert.equal(crmArrive.data.stats.confirmed, 1);
+    assert.equal(crmArrive.data.stats.arrived, 1);
+
     const notArrived = await json(base, `/api/customers/${customer.id}/arrival`, {
       method: "POST",
-      token,
+      token: staffToken,
       body: { arrival: "not_arrived" },
     });
     assert.equal(notArrived.response.status, 200);

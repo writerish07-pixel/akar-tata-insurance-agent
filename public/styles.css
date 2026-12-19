@@ -231,7 +231,28 @@ main {
 }
 
 .booking-stats {
-  margin-top: -0.25rem;
+  grid-template-columns: repeat(5, 1fr);
+}
+
+.settings-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 1rem;
+}
+
+.settings-form-shell {
+  display: contents;
+}
+
+.settings-panel.hidden {
+  display: none !important;
+}
+
+#admin-connections,
+#crm-connections {
+  display: grid;
+  gap: 0.4rem;
 }
 
 .stat,
@@ -916,7 +937,8 @@ th {
   .admin-grid,
   .inbox,
   .customer-layout,
-  .stats {
+  .stats,
+  .booking-stats {
     grid-template-columns: 1fr;
   }
 
