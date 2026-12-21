@@ -1,5 +1,6 @@
 import { randomBytes } from "node:crypto";
 import { db, getUserSettings, nowIso } from "./db.js";
+import { BOOKING_CONFIRMATION_TEMPLATE } from "./templates.js";
 import { sendWhatsApp } from "./whatsapp.js";
 
 export const STAFF_TEMPLATES = {
@@ -199,6 +200,22 @@ function bookingByToken(kind, token) {
   return db.prepare(`SELECT * FROM bookings WHERE ${column} = ?`).get(String(token || ""));
 }
 
+export function bookingConfirmationSent(booking) {
+  return Boolean(booking && booking.confirmation_sent_at);
+}
+
+function confirmationPayload(booking) {
+  const sent = bookingConfirmationSent(booking);
+  const closed = !isActiveBooking(booking) || booking.arrival === "arrived" || booking.arrival === "not_arrived";
+  return {
+    sent,
+    sentAt: booking.confirmation_sent_at || "",
+    status: booking.confirmation_status || "",
+    templateName: BOOKING_CONFIRMATION_TEMPLATE,
+    canSend: !sent && !closed && booking.contact_status === "contacted",
+  };
+}
+
 function staffPagePayload(kind, booking) {
   if (!booking) return null;
   const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id);
@@ -220,6 +237,7 @@ function staffPagePayload(kind, booking) {
       contactStatus: booking.contact_status || "",
       closed: closed,
     },
+    confirmation: confirmationPayload(booking),
     dealership: getUserSettings(customer.owner_id).dealership,
   };
 }

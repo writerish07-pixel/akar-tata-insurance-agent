@@ -172,6 +172,8 @@ ensureColumn("bookings", "staff_today_alert_at", "TEXT");
 ensureColumn("bookings", "staff_showup_alert_at", "TEXT");
 ensureColumn("bookings", "follow_up_reminder_at", "TEXT");
 ensureColumn("bookings", "follow_up_sent_at", "TEXT");
+ensureColumn("bookings", "confirmation_sent_at", "TEXT");
+ensureColumn("bookings", "confirmation_status", "TEXT");
 ensureColumn("messages", "template_name", "TEXT");
 
 // Customer bookings used to be stored as confirmed without a staff confirm step.

@@ -180,7 +180,8 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
       body: { date, time },
     });
     assert.equal(booked.response.status, 200);
-    assert.equal(booked.data.confirmation.templateName, "service_booking_confirmed");
+    assert.equal(booked.data.confirmation.sent, false);
+    assert.equal(booked.data.confirmation.templateName, "booking_confirmed");
     assert.ok(booked.data.followUpReminderAt);
 
     const customerBook = await json(base, `/api/book/${bookingToken}`);
@@ -203,6 +204,8 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     assert.equal(contactPage.data.customer.name, customer.name);
     assert.equal(contactPage.data.booking.status, "booked");
     assert.equal(contactPage.data.booking.contactStatus, "");
+    assert.equal(contactPage.data.confirmation.canSend, false);
+    assert.equal(contactPage.data.confirmation.sent, false);
 
     const contacted = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
@@ -211,6 +214,8 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     assert.equal(contacted.response.status, 200);
     assert.equal(contacted.data.booking.contactStatus, "contacted");
     assert.equal(contacted.data.booking.status, "booked");
+    assert.equal(contacted.data.confirmation.canSend, true);
+    assert.equal(contacted.data.confirmation.sent, false);
 
     const afterContact = await json(base, "/api/crm", { token: staffToken });
     const crmRow = afterContact.data.bookings.find((row) => row.id === customer.id);
@@ -219,13 +224,15 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
 
     const thread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(thread.data.messages.some((message) => /is confirmed for/.test(message.body)), false);
-    assert.equal(thread.data.messages.filter((message) => message.templateName === "service_booking_confirmed").length, 1);
+    assert.equal(thread.data.messages.filter((message) => message.templateName === "booking_confirmed").length, 0);
+    assert.equal(thread.data.messages.filter((message) => message.templateName === "service_booking_confirmed").length, 0);
 
     const changed = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
       body: { mark: "not_contacted" },
     });
     assert.equal(changed.data.booking.contactStatus, "not_contacted");
+    assert.equal(changed.data.confirmation.canSend, false);
 
     const confirmed = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",
@@ -233,8 +240,10 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     });
     assert.equal(confirmed.response.status, 200);
     assert.equal(confirmed.data.booking.status, "confirmed");
+    assert.equal(confirmed.data.templateName, "booking_confirmed");
     const afterConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    assert.match(afterConfirm.data.messages.at(-1).body, /is confirmed for/);
+    assert.equal(afterConfirm.data.messages.filter((message) => message.templateName === "booking_confirmed").length, 1);
+    assert.equal(afterConfirm.data.messages.some((message) => /is confirmed for/.test(message.body)), false);
 
     await json(base, "/api/dev/clock", {
       method: "POST",
@@ -300,7 +309,7 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     const reminderThread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(reminderThread.data.messages.some((message) => /due for service/.test(message.body)), true);
     assert.equal(
-      reminderThread.data.messages.filter((message) => message.templateName === "service_booking_confirmed").length,
+      reminderThread.data.messages.filter((message) => message.templateName === "booking_confirmed").length,
       1
     );
     await json(base, "/api/dev/run-followups", {

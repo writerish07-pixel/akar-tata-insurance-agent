@@ -39,6 +39,7 @@ import {
   createTeamNumber,
   deleteTeamNumber,
   getStaffPage,
+  bookingConfirmationSent,
   isActiveBooking,
   latestBookingFor,
   listTeamNumbers,
@@ -193,6 +194,27 @@ function lastTemplateMessage(customerId, templateName) {
     .get(customerId, templateName);
 }
 
+function lastSuccessfulTemplateMessageForBooking(customerId, templateName, booking) {
+  if (!booking) return null;
+  return db
+    .prepare(
+      `SELECT * FROM messages
+       WHERE customer_id = ?
+         AND template_name = ?
+         AND direction = 'out'
+         AND status IN ('recorded', 'sent')
+         AND created_at >= ?
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(customerId, templateName, booking.created_at);
+}
+
+function bookingAlreadyReceivedConfirmation(customer, booking) {
+  if (!booking) return false;
+  if (bookingConfirmationSent(booking)) return true;
+  return Boolean(lastSuccessfulTemplateMessageForBooking(customer.id, BOOKING_CONFIRMATION_TEMPLATE, booking));
+}
+
 function lastDueReminderSend(customerId) {
   return db
     .prepare("SELECT * FROM due_reminder_sends WHERE customer_id = ? ORDER BY sent_at DESC LIMIT 1")
@@ -202,7 +224,8 @@ function lastDueReminderSend(customerId) {
 function followUpFields(customer, dueDate, booking, noShow) {
   const lastDue = lastDueReminderSend(customer.id);
   const slot = booking || noShow;
-  const confirmation = slot ? lastTemplateMessage(customer.id, BOOKING_CONFIRMATION_TEMPLATE) : null;
+  const confirmation = slot ? lastSuccessfulTemplateMessageForBooking(customer.id, BOOKING_CONFIRMATION_TEMPLATE, slot) : null;
+  const confirmationSent = Boolean(slot && (bookingConfirmationSent(slot) || confirmation));
   const twoHourMessage = slot ? lastTemplateMessage(customer.id, BOOKING_TWO_HOUR_TEMPLATE) : null;
   const daysUntilDue = dueDate ? diffDays(todayIso(), dueDate) : null;
   const followUpRestarted = Boolean(noShow) && !booking;
@@ -215,9 +238,9 @@ function followUpFields(customer, dueDate, booking, noShow) {
     lastDueSentAt: lastDue ? lastDue.sent_at : "",
     bookingConfirmation: slot
       ? {
-          sent: Boolean(confirmation),
-          status: confirmation ? confirmation.status : "",
-          sentAt: confirmation ? confirmation.created_at : "",
+          sent: confirmationSent,
+          status: confirmation ? confirmation.status : slot.confirmation_status || "",
+          sentAt: confirmation ? confirmation.created_at : slot.confirmation_sent_at || "",
           templateName: BOOKING_CONFIRMATION_TEMPLATE,
         }
       : null,
@@ -532,10 +555,21 @@ async function restartCustomerFollowUp(customer) {
 }
 
 async function sendBookingConfirmation(customer, booking) {
+  const latest = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id) || booking;
+  if (bookingAlreadyReceivedConfirmation(customer, latest)) {
+    return {
+      ok: true,
+      alreadySent: true,
+      skipped: true,
+      mode: whatsappStatus().mode,
+      status: latest.confirmation_status || "already_sent",
+      templateName: BOOKING_CONFIRMATION_TEMPLATE,
+    };
+  }
   const variables = confirmationTemplateVariables({
     customer,
-    date: booking.slot_date,
-    time: booking.slot_time,
+    date: latest.slot_date,
+    time: latest.slot_time,
   });
   const body = fillTemplate(BOOKING_CONFIRMATION_BODY, variables);
   const result = await sendWhatsApp({
@@ -553,7 +587,47 @@ async function sendBookingConfirmation(customer, booking) {
     status: result.status,
     templateName: BOOKING_CONFIRMATION_TEMPLATE,
   });
-  return result;
+  if (result.ok) {
+    db.prepare("UPDATE bookings SET confirmation_sent_at = ?, confirmation_status = ? WHERE id = ?").run(
+      nowIso(),
+      result.status,
+      latest.id
+    );
+  } else {
+    db.prepare("UPDATE bookings SET confirmation_status = ? WHERE id = ?").run(result.status, latest.id);
+  }
+  return { ...result, alreadySent: false, skipped: false, templateName: BOOKING_CONFIRMATION_TEMPLATE };
+}
+
+function staffBookingByContactToken(token) {
+  return db.prepare("SELECT * FROM bookings WHERE contact_token = ?").get(String(token || ""));
+}
+
+async function sendStaffContactConfirmation(token) {
+  const booking = staffBookingByContactToken(token);
+  if (!booking) return { error: "This staff link is not valid", status: 404 };
+  const page = getStaffPage("contact", token);
+  if (!isActiveBooking(booking) || booking.arrival === "arrived" || booking.arrival === "not_arrived") {
+    return { error: "This booking is closed", status: 409, page };
+  }
+  if (bookingAlreadyReceivedConfirmation(db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id), booking)) {
+    return { ok: true, alreadySent: true, page };
+  }
+  if (booking.contact_status !== "contacted") {
+    return { error: "Mark Contacted before sending the confirmation WhatsApp.", status: 409, page };
+  }
+  const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id);
+  const confirmation = await sendBookingConfirmation(customer, booking);
+  const updatedPage = getStaffPage("contact", token);
+  if (!confirmation.ok) {
+    return {
+      error: confirmation.error || "Could not send the confirmation WhatsApp.",
+      status: 502,
+      page: updatedPage,
+      confirmation,
+    };
+  }
+  return { ok: true, alreadySent: Boolean(confirmation.alreadySent), page: updatedPage, confirmation };
 }
 
 function scheduleBookingFollowUp(bookingId, slotDate, slotTime) {
@@ -962,8 +1036,6 @@ async function handleApi(req, res, url) {
     } catch {
       // Booking is saved even if a staff alert cannot be recorded.
     }
-    const booking = db.prepare("SELECT * FROM bookings WHERE id = ?").get(bookingId);
-    const confirmation = await sendBookingConfirmation(customer, booking);
     send(res, 200, {
       ok: true,
       date,
@@ -971,9 +1043,7 @@ async function handleApi(req, res, url) {
       status: "booked",
       arrival: "waiting",
       confirmation: {
-        ok: confirmation.ok,
-        mode: confirmation.mode,
-        status: confirmation.status,
+        sent: false,
         templateName: BOOKING_CONFIRMATION_TEMPLATE,
       },
       followUpReminderAt,
@@ -997,6 +1067,17 @@ async function handleApi(req, res, url) {
     const result = markStaffContact(staffContactApi[1], body.mark);
     if (result.error) {
       send(res, result.status || 400, { error: result.error, page: result.page });
+      return;
+    }
+    send(res, 200, result.page);
+    return;
+  }
+
+  const staffConfirmationApi = pathname.match(/^\/api\/staff\/contact\/([a-f0-9]+)\/confirmation$/);
+  if (staffConfirmationApi && req.method === "POST") {
+    const result = await sendStaffContactConfirmation(staffConfirmationApi[1]);
+    if (result.error) {
+      send(res, result.status || 400, { error: result.error, page: result.page, confirmation: result.confirmation });
       return;
     }
     send(res, 200, result.page);
@@ -1371,21 +1452,23 @@ async function handleApi(req, res, url) {
     }
     const stamp = nowIso();
     db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(stamp, booking.id);
-    const settings = getUserSettings(customer.owner_id);
-    const first = String(customer.name || "there").split(" ")[0];
-    const body = `Namaste ${first}, your service booking at ${settings.dealership} is confirmed for ${booking.slot_date} at ${booking.slot_time}. See you then.`;
-    const result = await sendWhatsApp({ mobile: customer.mobile, body });
-    recordMessage({
-      customerId: customer.id,
-      direction: "out",
-      body,
-      waId: result.waId,
-      status: result.status,
-    });
+    const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
+    const alreadySent = bookingAlreadyReceivedConfirmation(customer, updated);
+    const result = alreadySent
+      ? {
+          ok: true,
+          alreadySent: true,
+          skipped: true,
+          mode: whatsappStatus().mode,
+          status: updated.confirmation_status || "already_sent",
+        }
+      : await sendBookingConfirmation(customer, updated);
     send(res, 200, {
       ok: result.ok,
       mode: result.mode,
       status: result.status,
+      alreadySent: Boolean(result.alreadySent || alreadySent),
+      templateName: BOOKING_CONFIRMATION_TEMPLATE,
       booking: publicBooking(bookingFor(customer.id)),
       customer: decorateCustomer(customer),
     });
