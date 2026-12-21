@@ -668,23 +668,27 @@ document.getElementById("team-number-form").addEventListener("submit", async (ev
   event.preventDefault();
   const form = event.target;
   const payload = { name: form.name.value.trim(), mobile: form.mobile.value.trim() };
-  if (form.id.value) {
-    await api(`/api/team-numbers/${form.id.value}`, {
-      method: "PATCH",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    showToast("Team number updated.");
-  } else {
-    await api("/api/team-numbers", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(payload),
-    });
-    showToast("Team number saved.");
+  try {
+    if (form.id.value) {
+      await api(`/api/team-numbers/${form.id.value}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      showToast("Team number updated.");
+    } else {
+      await api("/api/team-numbers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      showToast("Team number saved.");
+    }
+    resetTeamNumberForm();
+    await loadTeamNumbers();
+  } catch (error) {
+    showToast(error.message);
   }
-  resetTeamNumberForm();
-  await loadTeamNumbers();
 });
 
 document.getElementById("cancel-team-number").addEventListener("click", () => resetTeamNumberForm());
@@ -702,10 +706,14 @@ document.getElementById("team-number-list").addEventListener("click", async (eve
     return;
   }
   if (!remove) return;
-  await api(`/api/team-numbers/${remove.dataset.removeTeam}`, { method: "DELETE" });
-  showToast("Team number removed.");
-  resetTeamNumberForm();
-  await loadTeamNumbers();
+  try {
+    await api(`/api/team-numbers/${remove.dataset.removeTeam}`, { method: "DELETE" });
+    showToast("Team number removed.");
+    resetTeamNumberForm();
+    await loadTeamNumbers();
+  } catch (error) {
+    showToast(error.message);
+  }
 });
 
 async function loadUploadKeys() {
