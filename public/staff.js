@@ -24,6 +24,25 @@ function statusLabel(value) {
   return value === "confirmed" ? "Confirmed" : "Booked";
 }
 
+function confirmationBlock(page) {
+  const confirmation = page.confirmation || {};
+  if (confirmation.sent) {
+    return `<p class="hint">The confirmation WhatsApp was sent.</p>`;
+  }
+  if (!confirmation.canSend) return "";
+  return `
+    <div class="staff-send">
+      <p class="hint">Send the customer confirmation for the details above:</p>
+      <dl class="meta">
+        <div><dt>Customer</dt><dd>${escapeHtml(page.customer.name)}</dd></div>
+        <div><dt>Mobile</dt><dd>${escapeHtml(page.customer.mobile || "No mobile")}</dd></div>
+        <div><dt>Vehicle</dt><dd>${escapeHtml(page.customer.vehicle)}</dd></div>
+        <div><dt>Booked</dt><dd>${escapeHtml(page.booking.date)} at ${escapeHtml(page.booking.time)}</dd></div>
+      </dl>
+      <button type="button" class="btn wide" data-send-confirmation="1">Send confirmation WhatsApp</button>
+    </div>`;
+}
+
 function render(page) {
   title.textContent = kind === "arrival" ? "Confirm arrival" : "Confirm contact";
   meta.textContent = `${page.customer.name} · ${page.dealership}`;
@@ -40,13 +59,16 @@ function render(page) {
   if (kind === "contact") {
     current.textContent = `Current contact mark: ${contactLabel(page.booking.contactStatus)}.`;
     if (closed) {
-      actions.innerHTML = "";
-      statusEl.textContent = "This booking is closed. The saved contact mark stays as it is.";
+      actions.innerHTML = confirmationBlock(page);
+      statusEl.textContent = page.confirmation && page.confirmation.sent
+        ? "This booking is closed. The saved contact mark and confirmation send stay as they are."
+        : "This booking is closed. The saved contact mark stays as it is.";
       return;
     }
     actions.innerHTML = `
       <button type="button" class="btn wide" data-mark="contacted">Contacted</button>
-      <button type="button" class="btn ghost wide" data-mark="not_contacted">Not contacted</button>`;
+      <button type="button" class="btn ghost wide" data-mark="not_contacted">Not contacted</button>
+      ${confirmationBlock(page)}`;
     return;
   }
 
@@ -80,6 +102,23 @@ async function load() {
 }
 
 actions.addEventListener("click", async (event) => {
+  const sendBtn = event.target.closest("[data-send-confirmation]");
+  if (sendBtn) {
+    sendBtn.disabled = true;
+    const response = await fetch(`/api/staff/contact/${token}/confirmation`, { method: "POST" });
+    const data = await response.json().catch(() => ({}));
+    if (!response.ok) {
+      statusEl.textContent = data.error || "Could not send the confirmation WhatsApp.";
+      if (data.page) render(data.page);
+      else sendBtn.disabled = false;
+      return;
+    }
+    render(data);
+    statusEl.textContent = data.confirmation && data.confirmation.sent
+      ? "Confirmation WhatsApp sent."
+      : "Confirmation WhatsApp sent.";
+    return;
+  }
   const contactBtn = event.target.closest("[data-mark]");
   const arrivalBtn = event.target.closest("[data-arrival]");
   if (!contactBtn && !arrivalBtn) return;

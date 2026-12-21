@@ -5,7 +5,7 @@ export const DUE_TEMPLATE_BY_DAYS = {
   0: "service_due_today",
 };
 
-export const BOOKING_CONFIRMATION_TEMPLATE = "service_booking_confirmed";
+export const BOOKING_CONFIRMATION_TEMPLATE = "booking_confirmed";
 export const BOOKING_TWO_HOUR_TEMPLATE = "service_booking_2_hour";
 
 export const BOOKING_CONFIRMATION_BODY =

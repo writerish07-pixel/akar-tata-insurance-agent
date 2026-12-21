@@ -123,10 +123,15 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     const thread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(thread.response.status, 200);
     assert.ok(thread.data.messages.some((message) => /Please book/.test(message.body)));
-    const bookingConfirmation = thread.data.messages.find((message) => message.templateName === "service_booking_confirmed");
-    assert.ok(bookingConfirmation, "booking confirmation should be recorded");
-    assert.equal(bookingConfirmation.direction, "out");
-    assert.equal(bookingConfirmation.status, "recorded");
+    assert.equal(
+      thread.data.messages.some((message) => message.templateName === "booking_confirmed"),
+      false,
+      "customer confirmation should wait until staff reconfirm"
+    );
+    assert.equal(
+      thread.data.messages.some((message) => message.templateName === "service_booking_confirmed"),
+      false
+    );
     assert.equal(thread.data.customer.booking.status, "booked");
     assert.ok(thread.data.customer.booking.followUpReminderAt);
 
@@ -146,11 +151,15 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     assert.equal(confirmed.data.booking.status, "confirmed");
 
     const afterConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    const confirmation = afterConfirm.data.messages.at(-1);
+    const confirmation = afterConfirm.data.messages.find((message) => message.templateName === "booking_confirmed");
+    assert.ok(confirmation, "CRM Confirm booking should send booking_confirmed when it was not sent yet");
     assert.equal(confirmation.direction, "out");
     assert.equal(confirmation.status, "recorded");
-    assert.match(confirmation.body, /is confirmed for/);
+    assert.match(confirmation.body, /service is booked for/);
+    assert.equal(afterConfirm.data.messages.some((message) => /is confirmed for/.test(message.body)), false);
     assert.equal(afterConfirm.data.customer.booking.status, "confirmed");
+    assert.equal(confirmed.data.templateName, "booking_confirmed");
+    assert.equal(confirmed.data.alreadySent, false);
 
     const arrived = await json(base, `/api/customers/${customer.id}/arrival`, {
       method: "POST",

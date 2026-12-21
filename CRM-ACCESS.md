@@ -20,7 +20,7 @@ CRM staff can open only these screens after sign-in:
 1. **CRM dashboard** (`#crm`)
    - Counts: unread replies, booked slots, confirmed bookings, waiting, arrived, not arrived
    - Booking board for customers who already chose a slot
-   - **Confirm booking** on a Booked slot. Confirming records or sends the customer confirmation message
+   - **Confirm booking** on a Booked slot. Confirming marks the slot **Confirmed**. It records or sends `booking_confirmed` only if this booking has not already received that customer confirmation
    - Arrival buttons: **Waiting**, **Arrived**, **Not arrived**
    - **Open chat** on a booked customer
 2. **WhatsApp inbox** (`#inbox`)
@@ -35,7 +35,7 @@ CRM staff may use these actions:
 
 - Read workshop threads and booked customers
 - Reply to a customer
-- Confirm a booking and send or record the confirmation
+- Confirm a booking. That marks the slot Confirmed and sends `booking_confirmed` only if this booking has not already received it
 - Mark arrival
 - Open the customer booking page from a Booking button in a thread
 
@@ -123,9 +123,11 @@ WhatsApp inbox
 
 ## Booking confirm and arrival
 
-Until staff confirm, a customer slot stays **Booked**. Confirming changes it to **Confirmed** and records the confirmation in the inbox in local WhatsApp mode. Arrival starts as **Waiting**. Staff can set **Arrived** or **Not arrived** from the CRM dashboard or the inbox booking bar. Team WhatsApp numbers can also open the app-created contact and arrival links without a desk login.
+Until staff confirm, a customer slot stays **Booked**. Confirming changes it to **Confirmed**. If this booking has not already received the customer confirmation, Confirm booking records or sends `booking_confirmed`. The old Namaste confirmation text is not sent. Arrival starts as **Waiting**. Staff can set **Arrived** or **Not arrived** from the CRM dashboard or the inbox booking bar. Team WhatsApp numbers can also open the app-created contact and arrival links without a desk login.
 
-**Contacted** on the staff link records the call only. It does not click Confirm booking and does not send the customer confirmation.
+Booking a slot does not send the customer confirmation. The 2-hour customer reminder is still scheduled at booking time.
+
+**Contacted** on the staff link records the call. It does not click Confirm booking. After **Contacted**, the same link shows **Send confirmation WhatsApp**. That button sends one `booking_confirmed` message and records it in the customer thread. **Not contacted**, or a blank contact mark, cannot send. A failed send can be retried. A successful send is not sent again. Staff send does not mark the slot Confirmed.
 
 **Not arrived** in CRM, or **Did not show up** on the staff arrival link, keeps the old booking visible as a no-show, frees the customer to book again, and starts customer service follow-up again.
 

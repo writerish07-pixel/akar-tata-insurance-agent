@@ -600,11 +600,15 @@ async function markArrival(customerId, arrival) {
 
 async function confirmBooking(customerId) {
   const result = await api(`/api/customers/${customerId}/confirm-booking`, { method: "POST" });
-  showToast(
-    result.mode === "local"
-      ? "Booking confirmed. Confirmation recorded in local WhatsApp mode."
-      : "Booking confirmed. Confirmation sent."
-  );
+  if (result.alreadySent) {
+    showToast("Booking confirmed. The customer confirmation was already sent.");
+  } else {
+    showToast(
+      result.mode === "local"
+        ? "Booking confirmed. Confirmation recorded in local WhatsApp mode."
+        : "Booking confirmed. Confirmation sent."
+    );
+  }
   await refreshCrmViews();
 }
 
