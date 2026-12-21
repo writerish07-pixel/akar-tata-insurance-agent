@@ -162,6 +162,32 @@ function arrivalButtons(customerId, arrival) {
     .join("");
 }
 
+function formatStamp(value) {
+  if (!value) return "—";
+  return String(value).replace("T", " ").slice(0, 16);
+}
+
+function followUpCell(row) {
+  if (row.followUpStopped) {
+    return `<div class="booking-cell">
+      <span class="tag stopped">Stopped after booking</span>
+      <span class="muted">${escapeHtml(row.lastDueTemplate || "No due template sent")}</span>
+    </div>`;
+  }
+  if (row.followUpRestarted) {
+    return `<div class="booking-cell">
+      <span class="tag on">Follow-up restarted</span>
+      <span>${escapeHtml(row.nextDueTemplate || "No due template today")}</span>
+      <span class="muted">${escapeHtml(row.lastDueTemplate ? `Last ${row.lastDueTemplate}` : "No due reminder yet")}</span>
+    </div>`;
+  }
+  return `<div class="booking-cell">
+    <span class="tag on">Follow-up on</span>
+    <span>${escapeHtml(row.nextDueTemplate || "No due template today")}</span>
+    <span class="muted">${escapeHtml(row.lastDueTemplate ? `Last ${row.lastDueTemplate}` : "No due reminder yet")}</span>
+  </div>`;
+}
+
 function contactLabel(value) {
   if (value === "contacted") return "Contacted";
   if (value === "not_contacted") return "Not contacted";
@@ -171,12 +197,69 @@ function contactLabel(value) {
 function adminBookingCell(row) {
   const booking = row.booking || row.noShow;
   if (!booking) return escapeHtml(row.lastReminder);
-  const bookingLabel = booking.status === "confirmed" ? "Confirmed" : "Booked";
   const noShow = Boolean(row.noShow) && !row.booking;
+  const bookingLabel = noShow ? "No-show" : booking.status === "confirmed" ? "Confirmed" : "Booked";
+  const contact = contactLabel(booking.contactStatus);
   return `<div class="booking-cell">
     <span>${escapeHtml(bookingLabel)} ${escapeHtml(booking.date)} ${escapeHtml(booking.time)}</span>
-    <span class="tag ${escapeHtml(booking.status === "confirmed" ? "confirmed" : "booked")}">${escapeHtml(bookingLabel)}</span>
+    <span class="tag ${escapeHtml(noShow ? "not_arrived" : booking.status === "confirmed" ? "confirmed" : "booked")}">${escapeHtml(bookingLabel)}</span>
+    ${contact ? `<span class="tag ${escapeHtml(booking.contactStatus)}">${escapeHtml(contact)}</span>` : ""}
     ${noShow ? `<span class="tag not_arrived">Not arrived</span>` : ""}
+  </div>`;
+}
+
+function displayTeamMobile(value) {
+  const digits = String(value || "");
+  return digits.startsWith("91") && digits.length === 12 ? digits.slice(2) : digits;
+}
+
+function adminArrivalCell(row) {
+  const booking = row.booking || row.noShow;
+  if (!booking) return "—";
+  const arrival = booking.arrival || "waiting";
+  return `<span class="tag ${escapeHtml(arrival)}">${escapeHtml(arrivalLabel(arrival))}</span>`;
+}
+
+function contactCell(row) {
+  const booking = row.booking || row.noShow;
+  const contact = booking ? contactLabel(booking.contactStatus) : "";
+  if (!contact) return `<span class="muted">Not marked</span>`;
+  return `<span class="tag ${escapeHtml(booking.contactStatus)}">${escapeHtml(contact)}</span>`;
+}
+
+function staffAlertKind(kind) {
+  if (kind === "today") return "Arrival today";
+  if (kind === "showup") return "Show-up check";
+  return "Booking alert";
+}
+
+function confirmationCell(row) {
+  const confirmation = row.bookingConfirmation;
+  if (!confirmation || !confirmation.sent) return `<span class="muted">Not recorded</span>`;
+  return `<div class="booking-cell">
+    <span>${escapeHtml(confirmation.templateName)}</span>
+    <span class="muted">${escapeHtml(confirmation.status || "recorded")} · ${escapeHtml(formatStamp(confirmation.sentAt))}</span>
+  </div>`;
+}
+
+function twoHourCell(row) {
+  const reminder = row.twoHourReminder;
+  if (!reminder) return "—";
+  if (reminder.sent) {
+    return `<div class="booking-cell">
+      <span>Sent</span>
+      <span class="muted">${escapeHtml(reminder.templateName)} · ${escapeHtml(formatStamp(reminder.sentAt))}</span>
+    </div>`;
+  }
+  if (reminder.cancelled) {
+    return `<div class="booking-cell">
+      <span>Cancelled after no-show</span>
+      <span class="muted">${escapeHtml(reminder.templateName)}</span>
+    </div>`;
+  }
+  return `<div class="booking-cell">
+    <span>Scheduled</span>
+    <span class="muted">${escapeHtml(formatStamp(reminder.scheduledAt))}</span>
   </div>`;
 }
 
@@ -215,6 +298,16 @@ async function loadDashboard() {
   document.getElementById("stat-overdue").textContent = data.stats.overdue;
   document.getElementById("stat-campaigns").textContent = data.stats.campaignsLive;
   document.getElementById("stat-booked").textContent = data.stats.booked || 0;
+  document.getElementById("stat-confirmed").textContent = data.stats.confirmed || 0;
+  document.getElementById("stat-followup-stopped").textContent = data.stats.followUpStopped || 0;
+  document.getElementById("stat-confirmations").textContent = data.stats.confirmationsSent || 0;
+  document.getElementById("stat-two-hour").textContent = data.stats.twoHourSent || 0;
+  document.getElementById("stat-two-hour-note").textContent = `${data.stats.twoHourScheduled || 0} still scheduled`;
+  document.getElementById("stat-contacted").textContent = data.stats.contacted || 0;
+  document.getElementById("stat-noshows").textContent = data.stats.noShows || 0;
+  document.getElementById("stat-followup-restarted").textContent = data.stats.followUpRestarted || 0;
+  document.getElementById("stat-staff-alerts").textContent = data.stats.staffAlertsSent || 0;
+  document.getElementById("stat-team-numbers").textContent = data.stats.teamNumbers || 0;
 
   const banner = document.getElementById("mode-banner");
   banner.textContent = `${data.connections.insights.detail} ${data.connections.whatsapp.detail}`;
@@ -245,9 +338,15 @@ async function loadDashboard() {
         <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
         <td>${escapeHtml(row.model)} · ${escapeHtml(row.registration || row.chassis)}</td>
         <td><span class="tag ${escapeHtml(row.status)}">${statusLabel(row.status)}</span><br />${escapeHtml(row.dueDate || "—")}</td>
+        <td>${followUpCell(row)}</td>
         <td>${adminBookingCell(row)}</td>
+        <td>${adminArrivalCell(row)}</td>
         <td>
-          <button type="button" class="btn ghost small" data-remind="${row.id}">Remind</button>
+          ${
+            row.followUpStopped
+              ? `<span class="muted">Follow-up stopped</span>`
+              : `<button type="button" class="btn ghost small" data-remind="${row.id}">Remind</button>`
+          }
         </td>
       </tr>`
     )
@@ -262,6 +361,63 @@ async function loadDashboard() {
       </li>`
     )
     .join("");
+
+  const bookings = data.bookings || [];
+  document.getElementById("booking-followup-body").innerHTML = bookings.length
+    ? bookings
+        .map((row) => {
+          const slot = row.booking || row.noShow;
+          const noShow = Boolean(row.noShow) && !row.booking;
+          const statusLabelText = noShow ? "No-show" : slot.status === "confirmed" ? "Confirmed" : "Booked";
+          const statusClass = noShow ? "not_arrived" : slot.status === "confirmed" ? "confirmed" : "booked";
+          return `<tr>
+            <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
+            <td>${escapeHtml(slot.date)} ${escapeHtml(slot.time)}</td>
+            <td><span class="tag ${escapeHtml(statusClass)}">${escapeHtml(statusLabelText)}</span></td>
+            <td>${contactCell(row)}</td>
+            <td>${confirmationCell(row)}</td>
+            <td>${twoHourCell(row)}</td>
+            <td>${adminArrivalCell(row)}</td>
+          </tr>`;
+        })
+        .join("")
+    : `<tr><td colspan="7" class="muted">No booked slots yet.</td></tr>`;
+
+  const sends = data.reminderSends || [];
+  document.getElementById("reminder-send-list").innerHTML = sends.length
+    ? sends
+        .map(
+          (item) => `<li>
+            <strong>${escapeHtml(item.templateName)}</strong>
+            <p>${escapeHtml(item.name)} · ${escapeHtml(item.status)} · ${escapeHtml(formatStamp(item.createdAt))}</p>
+          </li>`
+        )
+        .join("")
+    : `<li class="muted">No reminder or booking WhatsApp recorded yet.</li>`;
+
+  const alerts = data.staffAlertSends || [];
+  document.getElementById("staff-alert-list").innerHTML = alerts.length
+    ? alerts
+        .map(
+          (item) => `<li>
+            <strong>${escapeHtml(item.templateName)}</strong>
+            <p>${escapeHtml(staffAlertKind(item.kind))} · ${escapeHtml(item.name)} · ${escapeHtml(displayTeamMobile(item.mobile))} · ${escapeHtml(item.status)} · ${escapeHtml(formatStamp(item.createdAt))}</p>
+          </li>`
+        )
+        .join("")
+    : `<li class="muted">No staff WhatsApp recorded yet.</li>`;
+
+  const numbers = data.teamNumbers || [];
+  document.getElementById("dashboard-team-number-list").innerHTML = numbers.length
+    ? numbers
+        .map(
+          (item) => `<li>
+            <strong>${escapeHtml(item.name)}</strong>
+            <p>${escapeHtml(item.mobile)}</p>
+          </li>`
+        )
+        .join("")
+    : `<li class="muted">No team WhatsApp numbers saved yet.</li>`;
 }
 
 async function loadCrm() {

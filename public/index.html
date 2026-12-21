@@ -49,7 +49,7 @@
               <p class="eyebrow" id="admin-eyebrow">Admin</p>
               <h2 id="admin-title">Due customers and campaigns</h2>
               <p class="lede" id="admin-lede">
-                Send reminders and run campaigns from this list. Connections, uploads, and workshop setup live in Settings.
+                Send due-service reminders and run campaigns from this list. Booked slots, contact, confirmation, the 2-hour reminder, arrival, staff alerts, and team numbers stay read-only here. Confirm booking and arrival stay on the CRM screens. Team numbers are saved in Settings. Connections, uploads, and workshop setup also live in Settings.
               </p>
             </div>
             <div class="head-actions">
@@ -57,11 +57,20 @@
             </div>
           </header>
 
-          <div class="stats">
+          <div class="stats dashboard-stats">
             <article class="stat"><p>Due soon</p><strong id="stat-due">0</strong><span>Service window</span></article>
             <article class="stat"><p>Overdue</p><strong id="stat-overdue">0</strong><span>Service leak</span></article>
             <article class="stat"><p>Campaigns sent</p><strong id="stat-campaigns">0</strong><span>WhatsApp</span></article>
             <article class="stat"><p>Booked</p><strong id="stat-booked">0</strong><span>Slots held</span></article>
+            <article class="stat"><p>Confirmed</p><strong id="stat-confirmed">0</strong><span>Staff confirmed</span></article>
+            <article class="stat"><p>Follow-up stopped</p><strong id="stat-followup-stopped">0</strong><span>Booked customers</span></article>
+            <article class="stat"><p>Confirmations</p><strong id="stat-confirmations">0</strong><span>Booking WhatsApp</span></article>
+            <article class="stat"><p>2-hour reminders</p><strong id="stat-two-hour">0</strong><span id="stat-two-hour-note">0 still scheduled</span></article>
+            <article class="stat"><p>Contacted</p><strong id="stat-contacted">0</strong><span>Staff contact mark</span></article>
+            <article class="stat"><p>No-shows</p><strong id="stat-noshows">0</strong><span>Did not arrive</span></article>
+            <article class="stat"><p>Follow-up restarted</p><strong id="stat-followup-restarted">0</strong><span>After a no-show</span></article>
+            <article class="stat"><p>Staff alerts</p><strong id="stat-staff-alerts">0</strong><span>Team WhatsApp</span></article>
+            <article class="stat"><p>Team numbers</p><strong id="stat-team-numbers">0</strong><span>Saved mobiles</span></article>
           </div>
 
           <div class="admin-grid">
@@ -83,7 +92,9 @@
                       <th>Customer</th>
                       <th>Vehicle</th>
                       <th>Due</th>
+                      <th>Follow-up</th>
                       <th>Booking</th>
+                      <th>Arrival</th>
                       <th></th>
                     </tr>
                   </thead>
@@ -98,6 +109,56 @@
                 <button type="button" class="btn ghost small" id="new-campaign">New campaign</button>
               </div>
               <ul class="campaigns" id="campaign-list"></ul>
+            </section>
+          </div>
+
+          <div class="admin-grid followup-grid">
+            <section class="panel" aria-labelledby="booking-followup-heading">
+              <div class="panel-head">
+                <h3 id="booking-followup-heading">Booking follow-up</h3>
+                <p class="hint">Read-only. CRM staff confirm the slot, mark contact, and mark arrival.</p>
+              </div>
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Customer</th>
+                      <th>Slot</th>
+                      <th>Status</th>
+                      <th>Contact</th>
+                      <th>Confirmation</th>
+                      <th>2-hour reminder</th>
+                      <th>Arrival</th>
+                    </tr>
+                  </thead>
+                  <tbody id="booking-followup-body"></tbody>
+                </table>
+              </div>
+            </section>
+
+            <section class="panel" aria-labelledby="reminder-sends-heading">
+              <div class="panel-head">
+                <h3 id="reminder-sends-heading">Reminder sends</h3>
+              </div>
+              <ul class="campaigns" id="reminder-send-list"></ul>
+            </section>
+          </div>
+
+          <div class="admin-grid followup-grid">
+            <section class="panel" aria-labelledby="staff-alerts-heading">
+              <div class="panel-head">
+                <h3 id="staff-alerts-heading">Staff alerts</h3>
+                <p class="hint">Read-only. Saved team numbers receive these WhatsApps.</p>
+              </div>
+              <ul class="campaigns" id="staff-alert-list"></ul>
+            </section>
+
+            <section class="panel" aria-labelledby="team-numbers-dash-heading">
+              <div class="panel-head">
+                <h3 id="team-numbers-dash-heading">Team numbers</h3>
+                <p class="hint">Read-only. Add or edit numbers on Settings → Mobile number.</p>
+              </div>
+              <ul class="campaigns" id="dashboard-team-number-list"></ul>
             </section>
           </div>
         </section>
