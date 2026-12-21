@@ -8,7 +8,7 @@ PR 11 is merged on `main`. Confirm booking and arrival status already exist. Thi
 
 | Role | Who | Lands on |
 | --- | --- | --- |
-| Admin | Dealership admin account | Admin dashboard |
+| Admin | Dealership admin account, including extra admins created on Users | Admin dashboard |
 | CRM staff | Staff user created by admin | CRM dashboard |
 
 Each signed-in person keeps their own session. CRM staff work the workshop customer list owned by the first active admin, so the inbox and bookings are the same workshop records the admin imported. Staff do not get a separate empty customer list.
@@ -45,8 +45,8 @@ Staff must not see admin settings or admin tools. These stay closed in the menu 
 
 - Admin dashboard, due-customer reminder list, and reminder campaigns
 - Customer reminder preview and **Send this reminder**
-- **Users**
-- **Settings**, including workshop details, Tata Insights JWT, date range, Sync customers, CSV or Excel upload, sample data, and office PC upload keys
+- **Users**, including creating accounts or changing roles
+- **Settings**, including workshop details, Tata Insights JWT, date range, Sync customers, CSV or Excel upload, sample data, sample Excel download, and office PC upload keys
 - Connection status for Insights JWT and upload keys
 - Insights sync, import, campaign create or send, and per-customer Remind
 
@@ -66,10 +66,12 @@ Admin can open:
 3. **Settings** (`#settings`) with related tabs:
    - **Workshop** — dealership name, WhatsApp display name, reminder window, service interval, public booking URL
    - **Connections** — Insights status, Tata Insights JWT, Next Service Date from/to, Sync customers, WhatsApp mode
-   - **Uploads** — CSV or Excel upload, load sample data
+   - **Uploads** — CSV or Excel upload, download sample Excel, load sample data
    - **Office PC** — create, copy, list, and revoke upload keys
 4. **Users** (`#users`)
-   - Create staff user id and password, reset password, disable or enable staff
+   - Create an admin or CRM staff account with user id, password, and role
+   - Show each account's role, change another account's role, reset password, disable, enable, or delete
+   - Cannot disable, demote, or delete the last active admin
 5. **Sign out**
 
 Admin dashboard does not show the CRM WhatsApp inbox, booking confirm buttons, arrival buttons, or the settings form.

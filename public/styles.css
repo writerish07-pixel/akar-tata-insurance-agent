@@ -542,6 +542,21 @@ th {
   display: none;
 }
 
+.user-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+#users-body select {
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  padding: 0.3rem 0.45rem;
+  font: inherit;
+  color: var(--ink);
+  background: #f8fafc;
+}
+
 .settings input,
 .thread-tools input,
 .composer textarea {
