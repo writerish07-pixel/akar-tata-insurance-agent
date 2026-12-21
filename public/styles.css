@@ -576,6 +576,23 @@ th {
   border-color: rgba(255, 255, 255, 0.28);
 }
 
+.page-status {
+  margin: 0.75rem 0 0;
+  padding: 0.55rem 0.75rem;
+  border-radius: 10px;
+  font-size: 0.88rem;
+}
+
+.page-status.ok {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.page-status.error {
+  background: var(--red-bg);
+  color: var(--red);
+}
+
 .file-btn {
   display: inline-flex;
   align-items: center;

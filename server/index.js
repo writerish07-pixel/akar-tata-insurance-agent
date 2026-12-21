@@ -813,6 +813,10 @@ function crmPayload(user) {
   const bookings = listDue(ownerId, "booked");
   const active = bookings.filter((row) => row.booking);
   const unread = threadSummaries(ownerId).reduce((sum, thread) => sum + thread.unread, 0);
+  const customers = db
+    .prepare("SELECT * FROM customers WHERE owner_id = ? ORDER BY name")
+    .all(ownerId)
+    .map(decorateCustomer);
   return {
     user: publicUser(user),
     stats: {
@@ -821,6 +825,7 @@ function crmPayload(user) {
       notArrived: bookings.filter((row) => (row.booking && row.booking.arrival === "not_arrived") || row.noShow).length,
     },
     bookings,
+    customers,
     whatsapp: whatsappStatus(),
   };
 }
@@ -1316,7 +1321,6 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "GET" && pathname === "/api/import/sample.xlsx") {
-    if (!requireAdmin(user, res)) return;
     send(res, 200, sampleXlsxBuffer(), {
       "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
       "Content-Disposition": 'attachment; filename="insights-sample.xlsx"',
@@ -1325,9 +1329,8 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "POST" && (pathname === "/api/import/csv" || pathname === "/api/import/file")) {
-    if (!requireAdmin(user, res)) return;
     const { vehicles, skipped, source } = await importUpload(user, req);
-    upsertVehicles(user.id, vehicles, source);
+    upsertVehicles(dataOwnerId(user), vehicles, source);
     send(res, 200, { imported: vehicles.length, skipped, source });
     return;
   }

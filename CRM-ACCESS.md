@@ -19,6 +19,9 @@ CRM staff can open only these screens after sign-in:
 
 1. **CRM dashboard** (`#crm`)
    - Counts: unread replies, booked slots, confirmed bookings, waiting, arrived, not arrived
+   - **Upload Excel** using the same customer columns as the admin CSV or Excel upload
+   - **Download sample**, the same sample Excel the admin Uploads tab already downloads
+   - Workshop customer list for this dealership. A successful upload shows the imported customers here. A failed upload shows the error on the page
    - Booking board for customers who already chose a slot
    - **Confirm booking** on a Booked slot. Confirming marks the slot **Confirmed**. It records or sends `booking_confirmed` only if this booking has not already received that customer confirmation
    - Arrival buttons: **Waiting**, **Arrived**, **Not arrived**
@@ -33,7 +36,8 @@ CRM staff can open only these screens after sign-in:
 
 CRM staff may use these actions:
 
-- Read workshop threads and booked customers
+- Read workshop threads, booked customers, and the workshop customer list
+- Upload Excel and download the sample Excel from the CRM dashboard
 - Reply to a customer
 - Confirm a booking. That marks the slot Confirmed and sends `booking_confirmed` only if this booking has not already received it
 - Mark arrival
@@ -46,9 +50,12 @@ Staff must not see admin settings or admin tools. These stay closed in the menu 
 - Admin dashboard, due-customer reminder list, and reminder campaigns
 - Customer reminder preview and **Send this reminder**
 - **Users**, including creating accounts or changing roles
-- **Settings**, including workshop details, Tata Insights JWT, date range, Sync customers, CSV or Excel upload, sample data, sample Excel download, office PC upload keys, and team WhatsApp numbers on the Mobile number tab
+- **Settings**, including workshop details, Tata Insights JWT, date range, Sync customers, admin Uploads, sample data, office PC upload keys, and team WhatsApp numbers on the Mobile number tab
 - Connection status for Insights JWT and upload keys
-- Insights sync, import, campaign create or send, and per-customer Remind
+- Insights sync, campaign create or send, and per-customer Remind
+- Load sample data from Settings
+
+CRM staff can upload Excel and download the sample from the CRM dashboard. They still cannot open Settings. Admin Settings uploads stay available to admin.
 
 Staff also cannot open another workshop’s data. Confirm booking, arrival, threads, and replies are limited to the workshop owner’s customers.
 
@@ -115,6 +122,7 @@ Sidebar
 
 CRM dashboard
   Booking and arrival stats
+  Customer list: Upload Excel, Download sample
   Booking board: Confirm booking, arrival, Open chat
 
 WhatsApp inbox

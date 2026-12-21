@@ -307,6 +307,31 @@
             <article class="stat"><p>Arrived</p><strong id="crm-stat-arrived">0</strong><span id="crm-stat-not-arrived">0 not arrived</span></article>
           </div>
 
+          <section class="panel" aria-labelledby="crm-uploads-heading">
+            <div class="panel-head">
+              <h3 id="crm-uploads-heading">Customer list</h3>
+            </div>
+            <p class="hint">Upload an Excel file with the same customer columns as admin Uploads, or download the sample Excel.</p>
+            <div class="settings-actions">
+              <button type="button" class="btn ghost small" id="crm-download-sample">Download sample</button>
+              <label class="file-btn">Upload Excel <input id="crm-excel-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
+            </div>
+            <p class="page-status hidden" id="crm-upload-status" role="status"></p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th>Vehicle</th>
+                    <th>Mobile</th>
+                    <th>Next service</th>
+                  </tr>
+                </thead>
+                <tbody id="crm-customer-body"></tbody>
+              </table>
+            </div>
+          </section>
+
           <section class="panel" aria-labelledby="booking-heading">
             <div class="panel-head">
               <h3 id="booking-heading">Booked customers</h3>

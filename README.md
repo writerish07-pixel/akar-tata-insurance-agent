@@ -36,11 +36,11 @@ On first start for the admin, the server loads the sample Insights CSV into a lo
 - **Admin dashboard:** due customers, reminder campaigns, due-template follow-up, booking confirmation, 2-hour reminder, contact status, staff-alert sends, saved team numbers, and read-only booked, confirmed, arrival, no-show, and follow-up restart status
 - **Settings:** Workshop, Connections, Uploads, Mobile number, and Office PC tabs
 - **Users:** admin creates admin or CRM staff accounts, shows each account role, changes another account's role, resets passwords, and disables or deletes accounts. The last active admin cannot be disabled, demoted, or deleted.
-- **CRM dashboard:** booking confirmation, arrival, and inbox counts
+- **CRM dashboard:** booking confirmation, arrival, inbox counts, Excel upload, sample download, and the workshop customer list
 - **WhatsApp inbox:** customer replies, Confirm booking, and arrival
 - **Customer:** `/book/<token>` slot booking from the WhatsApp Booking button
 
-CRM staff can open the CRM dashboard and WhatsApp inbox. They cannot open admin Settings, Users, uploads, campaigns, or connections. Access details: [`CRM-ACCESS.md`](CRM-ACCESS.md).
+CRM staff can open the CRM dashboard and WhatsApp inbox. From the CRM dashboard they can upload Excel and download the sample. They cannot open admin Settings, Users, campaigns, or connections. Access details: [`CRM-ACCESS.md`](CRM-ACCESS.md).
 
 Due-service reminders use these Meta template names: `service_due_7_day` at 7 days, `service_due_3_days` at 3 days, `service_due_1_day` at 1 day, and `service_due_today` on the due date. Template variables are `{{1}}` customer name, `{{2}}` vehicle, `{{3}}` due date, and `{{4}}` booking link. If the customer books from that link, later due-service reminders for that service stop.
 
@@ -88,4 +88,4 @@ Older Service Marketing reports can still be uploaded:
 
 Useful columns: chassis, customer, mobile, model, warranty end, last service, extended warranty, next service, registration.
 
-CSV and `.xlsx` uploads use the same columns. Sample CSV: [`sample/insights-service-export.csv`](sample/insights-service-export.csv) (fictional customers). On **Settings → Uploads**, **Download sample Excel** saves `insights-sample.xlsx` with those importer columns and a few fake example rows. Upload that file through **Upload CSV or Excel**. **Load sample data** is still available.
+CSV and `.xlsx` uploads use the same columns. Sample CSV: [`sample/insights-service-export.csv`](sample/insights-service-export.csv) (fictional customers). On **Settings → Uploads**, **Download sample Excel** saves `insights-sample.xlsx` with those importer columns and a few fake example rows. Upload that file through **Upload CSV or Excel**. **Load sample data** is still available. CRM staff can download the same sample and upload Excel from the CRM dashboard.

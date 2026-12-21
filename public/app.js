@@ -461,6 +461,53 @@ async function loadCrm() {
         })
         .join("")
     : `<tr><td colspan="5" class="muted">No booked customers in this view.</td></tr>`;
+
+  const customers = data.customers || [];
+  document.getElementById("crm-customer-body").innerHTML = customers.length
+    ? customers
+        .map(
+          (row) => `<tr>
+            <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.chassis || row.registration || "")}</span></td>
+            <td>${escapeHtml(row.model || "")} · ${escapeHtml(row.registration || row.chassis || "")}</td>
+            <td>${escapeHtml(row.mobile || "No mobile")}</td>
+            <td>${escapeHtml(row.nextService || row.dueDate || "")}</td>
+          </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="4" class="muted">No workshop customers imported yet.</td></tr>`;
+}
+
+function setCrmUploadStatus(text, kind) {
+  const status = document.getElementById("crm-upload-status");
+  status.textContent = text || "";
+  status.classList.toggle("hidden", !text);
+  status.classList.toggle("error", kind === "error");
+  status.classList.toggle("ok", kind === "ok");
+}
+
+async function downloadSampleExcel() {
+  const response = await fetch("/api/import/sample.xlsx", {
+    credentials: "same-origin",
+    headers: authHeaders(),
+  });
+  if (response.status === 401) {
+    sessionStorage.removeItem("sd_token");
+    location.href = "/login.html";
+    return;
+  }
+  if (!response.ok) {
+    const data = await response.json().catch(() => ({}));
+    throw new Error(data.error || "Could not download the sample Excel file");
+  }
+  const blob = await response.blob();
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "insights-sample.xlsx";
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
 }
 
 async function loadThreads() {
@@ -662,32 +709,48 @@ document.getElementById("load-sample").addEventListener("click", async () => {
 
 document.getElementById("download-sample").addEventListener("click", async () => {
   try {
-    const response = await fetch("/api/import/sample.xlsx", {
-      credentials: "same-origin",
-      headers: authHeaders(),
-    });
-    if (response.status === 401) {
-      sessionStorage.removeItem("sd_token");
-      location.href = "/login.html";
-      return;
-    }
-    if (!response.ok) {
-      const data = await response.json().catch(() => ({}));
-      throw new Error(data.error || "Could not download the sample Excel file");
-    }
-    const blob = await response.blob();
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = "insights-sample.xlsx";
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
+    await downloadSampleExcel();
     showToast("Sample Excel downloaded.");
   } catch (error) {
     showToast(error.message);
   }
+});
+
+document.getElementById("crm-download-sample").addEventListener("click", async () => {
+  try {
+    await downloadSampleExcel();
+    setCrmUploadStatus("Sample Excel downloaded.", "ok");
+    showToast("Sample Excel downloaded.");
+  } catch (error) {
+    setCrmUploadStatus(error.message, "error");
+    showToast(error.message);
+  }
+});
+
+document.getElementById("crm-excel-file").addEventListener("change", async (event) => {
+  const file = event.target.files[0];
+  if (!file) return;
+  const excel = /\.xlsx$/i.test(file.name);
+  try {
+    const result = await api("/api/import/file", {
+      method: "POST",
+      headers: {
+        "Content-Type": excel
+          ? "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
+          : "text/csv",
+        "X-Filename": file.name,
+      },
+      body: excel ? await file.arrayBuffer() : await file.text(),
+    });
+    const message = `Imported ${result.imported} vehicles from ${result.source === "xlsx" ? "Excel" : "CSV"}.`;
+    setCrmUploadStatus(message, "ok");
+    showToast(message);
+    await loadCrm();
+  } catch (error) {
+    setCrmUploadStatus(error.message, "error");
+    showToast(error.message);
+  }
+  event.target.value = "";
 });
 
 document.getElementById("csv-file").addEventListener("change", async (event) => {
