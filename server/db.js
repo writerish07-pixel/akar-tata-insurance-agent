@@ -107,6 +107,31 @@ db.exec(`
     last_used_at TEXT,
     revoked INTEGER NOT NULL DEFAULT 0
   );
+
+  CREATE TABLE IF NOT EXISTS team_numbers (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL,
+    name TEXT NOT NULL,
+    mobile TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    UNIQUE(owner_id, mobile)
+  );
+
+  CREATE TABLE IF NOT EXISTS staff_alert_log (
+    id INTEGER PRIMARY KEY,
+    booking_id INTEGER,
+    customer_id INTEGER,
+    team_number_id INTEGER,
+    mobile TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    template_name TEXT NOT NULL,
+    body TEXT NOT NULL,
+    staff_url TEXT,
+    wa_id TEXT,
+    status TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  );
 `);
 
 function columnNames(table) {
@@ -128,6 +153,14 @@ ensureColumn("customers", "owner_id", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("campaigns", "owner_id", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("bookings", "arrival", "TEXT NOT NULL DEFAULT 'waiting'");
 ensureColumn("bookings", "confirmed_at", "TEXT");
+ensureColumn("bookings", "closed_at", "TEXT");
+ensureColumn("bookings", "contact_status", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("bookings", "contacted_at", "TEXT");
+ensureColumn("bookings", "contact_token", "TEXT");
+ensureColumn("bookings", "arrival_token", "TEXT");
+ensureColumn("bookings", "staff_booking_alert_at", "TEXT");
+ensureColumn("bookings", "staff_today_alert_at", "TEXT");
+ensureColumn("bookings", "staff_showup_alert_at", "TEXT");
 
 // Customer bookings used to be stored as confirmed without a staff confirm step.
 db.exec(`

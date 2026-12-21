@@ -87,9 +87,16 @@ async function botspaceSend(path, payload) {
   return result && result.id ? String(result.id) : "";
 }
 
-async function sendViaBotspace({ mobile, body, bookingUrl, useTemplate }) {
+async function sendViaBotspace({ mobile, body, bookingUrl, useTemplate, templateName, templateVariables }) {
   const phone = e164(mobile);
   const text = withBookingLink(body, bookingUrl);
+  if (templateName) {
+    return botspaceSend("send-message", {
+      phone,
+      templateId: templateName,
+      variables: Array.isArray(templateVariables) ? templateVariables : [],
+    });
+  }
   if (useTemplate && process.env.BOTSPACE_TEMPLATE_ID && bookingUrl) {
     return botspaceSend("send-message", {
       phone,
@@ -103,8 +110,24 @@ async function sendViaBotspace({ mobile, body, bookingUrl, useTemplate }) {
   });
 }
 
-async function sendViaMeta({ mobile, body, bookingUrl }) {
+async function sendViaMeta({ mobile, body, bookingUrl, templateName, templateVariables }) {
   const to = digits(mobile);
+  if (templateName) {
+    const parameters = (Array.isArray(templateVariables) ? templateVariables : []).map((text) => ({
+      type: "text",
+      text: String(text ?? ""),
+    }));
+    return graphSend({
+      messaging_product: "whatsapp",
+      to,
+      type: "template",
+      template: {
+        name: templateName,
+        language: { code: process.env.WHATSAPP_TEMPLATE_LANG || "en" },
+        components: parameters.length ? [{ type: "body", parameters }] : [],
+      },
+    });
+  }
   if (process.env.WHATSAPP_TEMPLATE_NAME && bookingUrl) {
     const token = bookingUrl.split("/").pop();
     return graphSend({
@@ -148,7 +171,14 @@ async function sendViaMeta({ mobile, body, bookingUrl }) {
   });
 }
 
-export async function sendWhatsApp({ mobile, body, bookingUrl, useTemplate = false }) {
+export async function sendWhatsApp({
+  mobile,
+  body,
+  bookingUrl,
+  useTemplate = false,
+  templateName,
+  templateVariables,
+} = {}) {
   const status = whatsappStatus();
   if (!mobile) {
     return { ok: false, mode: status.mode, status: "skipped", waId: "", error: "No mobile" };
@@ -159,8 +189,8 @@ export async function sendWhatsApp({ mobile, body, bookingUrl, useTemplate = fal
 
   try {
     const waId = botspaceConfigured()
-      ? await sendViaBotspace({ mobile, body, bookingUrl, useTemplate })
-      : await sendViaMeta({ mobile, body, bookingUrl });
+      ? await sendViaBotspace({ mobile, body, bookingUrl, useTemplate, templateName, templateVariables })
+      : await sendViaMeta({ mobile, body, bookingUrl, templateName, templateVariables });
     return { ok: true, mode: "live", status: "sent", waId };
   } catch (error) {
     return { ok: false, mode: "live", status: "failed", waId: "", error: error.message };

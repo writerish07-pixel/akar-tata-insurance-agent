@@ -495,6 +495,22 @@ th {
   box-shadow: var(--shadow);
 }
 
+.staff-actions {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.tag.contacted {
+  background: var(--green-bg);
+  color: var(--green);
+}
+
+.tag.not_contacted {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
 .login-card h1,
 .book-card h1 {
   margin: 0.2rem 0 0.6rem;
@@ -572,6 +588,14 @@ th {
 .hint {
   font-size: 0.82rem;
   margin: 0.75rem 0 0;
+}
+
+#team-numbers-panel .hint {
+  margin-bottom: 0.85rem;
+}
+
+#team-number-form {
+  margin-top: 0.35rem;
 }
 
 .new-key input {

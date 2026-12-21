@@ -34,7 +34,7 @@ When Railway cannot open Insights, use the office PC connector. The admin create
 On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
 
 - **Admin dashboard:** due customers, reminder campaigns, and read-only booked status
-- **Settings:** Workshop, Connections, Uploads, and Office PC tabs
+- **Settings:** Workshop, Connections, Uploads, Mobile number, and Office PC tabs
 - **Users:** admin creates admin or CRM staff accounts, shows each account role, changes another account's role, resets passwords, and disables or deletes accounts. The last active admin cannot be disabled, demoted, or deleted.
 - **CRM dashboard:** booking confirmation, arrival, and inbox counts
 - **WhatsApp inbox:** customer replies, Confirm booking, and arrival
@@ -42,9 +42,11 @@ On first start for the admin, the server loads the sample Insights CSV into a lo
 
 CRM staff can open the CRM dashboard and WhatsApp inbox. They cannot open admin Settings, Users, uploads, campaigns, or connections. Access details: [`CRM-ACCESS.md`](CRM-ACCESS.md).
 
-When a customer books a slot, the CRM inbox records that booking. Staff open the CRM dashboard or thread and click **Confirm booking**. The customer then gets a confirmation message. If Botspace or WhatsApp is not live, that message is recorded in the inbox in local mode.
+When a customer books a slot, the CRM inbox records that booking. Saved team WhatsApp numbers on **Settings → Mobile number** get a staff booking WhatsApp with a contact link the app creates. Staff open the CRM dashboard or thread and click **Confirm booking**. The customer then gets a confirmation message. If Botspace or WhatsApp is not live, that message is recorded in the inbox in local mode. Staff WhatsApps are recorded in the staff alert log in local mode.
 
-Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not arrived**. The CRM dashboard shows booked, confirmed, and arrival status.
+On the booked date at 08:00 India time, those team numbers get a WhatsApp that the customer must arrive today, with the arrival link. Four hours after the booked time, they get a show-up WhatsApp unless arrival is already marked.
+
+Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not arrived**. The staff arrival link writes the same arrival values. The CRM dashboard shows booked, confirmed, contact, and arrival status. **Not arrived** keeps the old slot visible as a no-show and starts customer service follow-up again.
 
 WhatsApp runs in **local mode** until Botspace credentials are set on the server. Local mode records messages in the database so the CRM still works.
 

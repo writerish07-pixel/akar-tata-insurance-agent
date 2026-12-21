@@ -46,7 +46,7 @@ Staff must not see admin settings or admin tools. These stay closed in the menu 
 - Admin dashboard, due-customer reminder list, and reminder campaigns
 - Customer reminder preview and **Send this reminder**
 - **Users**, including creating accounts or changing roles
-- **Settings**, including workshop details, Tata Insights JWT, date range, Sync customers, CSV or Excel upload, sample data, sample Excel download, and office PC upload keys
+- **Settings**, including workshop details, Tata Insights JWT, date range, Sync customers, CSV or Excel upload, sample data, sample Excel download, office PC upload keys, and team WhatsApp numbers on the Mobile number tab
 - Connection status for Insights JWT and upload keys
 - Insights sync, import, campaign create or send, and per-customer Remind
 
@@ -67,6 +67,7 @@ Admin can open:
    - **Workshop** — dealership name, WhatsApp display name, reminder window, service interval, public booking URL
    - **Connections** — Insights status, Tata Insights JWT, Next Service Date from/to, Sync customers, WhatsApp mode
    - **Uploads** — CSV or Excel upload, download sample Excel, load sample data
+   - **Mobile number** — add, edit, and remove team WhatsApp numbers that receive staff booking alerts. Saving a number does not create a desk login.
    - **Office PC** — create, copy, list, and revoke upload keys
 4. **Users** (`#users`)
    - Create an admin or CRM staff account with user id, password, and role
@@ -93,7 +94,7 @@ Dashboard
   Due customers          Reminder campaigns
 
 Settings
-  [Workshop] [Connections] [Uploads] [Office PC]
+  [Workshop] [Connections] [Uploads] [Mobile number] [Office PC]
   one tab panel at a time
 ```
 
@@ -117,7 +118,11 @@ WhatsApp inbox
 
 ## Booking confirm and arrival
 
-Until staff confirm, a customer slot stays **Booked**. Confirming changes it to **Confirmed** and records the confirmation in the inbox in local WhatsApp mode. Arrival starts as **Waiting**. Staff can set **Arrived** or **Not arrived** from the CRM dashboard or the inbox booking bar.
+Until staff confirm, a customer slot stays **Booked**. Confirming changes it to **Confirmed** and records the confirmation in the inbox in local WhatsApp mode. Arrival starts as **Waiting**. Staff can set **Arrived** or **Not arrived** from the CRM dashboard or the inbox booking bar. Team WhatsApp numbers can also open the app-created contact and arrival links without a desk login.
+
+**Contacted** on the staff link records the call only. It does not click Confirm booking and does not send the customer confirmation.
+
+**Not arrived** in CRM, or **Did not show up** on the staff arrival link, keeps the old booking visible as a no-show, frees the customer to book again, and starts customer service follow-up again.
 
 ## Out of scope
 

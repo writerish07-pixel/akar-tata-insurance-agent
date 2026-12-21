@@ -32,6 +32,23 @@ import {
   uploadKeyFromRequest,
   userFromUploadKey,
 } from "./upload-keys.js";
+import {
+  afterCustomerBooked,
+  activeBookingFor,
+  closeNoShow,
+  createTeamNumber,
+  deleteTeamNumber,
+  getStaffPage,
+  isActiveBooking,
+  latestBookingFor,
+  listTeamNumbers,
+  markStaffArrival,
+  markStaffContact,
+  noShowBookingFor,
+  processStaffAlerts,
+  setTestNow,
+  updateTeamNumber,
+} from "./staff-alerts.js";
 import { parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -124,11 +141,7 @@ function upsertVehicles(ownerId, vehicles, source) {
 const ARRIVAL_STATUSES = ["waiting", "arrived", "not_arrived"];
 
 function bookingFor(customerId) {
-  return db
-    .prepare(
-      "SELECT * FROM bookings WHERE customer_id = ? AND status IN ('booked', 'confirmed') ORDER BY id DESC LIMIT 1"
-    )
-    .get(customerId);
+  return activeBookingFor(customerId);
 }
 
 function publicBooking(booking) {
@@ -140,6 +153,16 @@ function publicBooking(booking) {
     status: booking.status,
     arrival: booking.arrival || "waiting",
     confirmedAt: booking.confirmed_at || "",
+    contactStatus: booking.contact_status || "",
+    closed: !isActiveBooking(booking),
+  };
+}
+
+function publicNoShow(booking) {
+  if (!booking) return null;
+  return {
+    ...publicBooking(booking),
+    closed: true,
   };
 }
 
@@ -161,6 +184,7 @@ function decorateCustomer(customer) {
   const dueDate = dueDateFor(customer, intervalDays);
   const delta = dueDate ? diffDays(today, dueDate) : null;
   const booking = bookingFor(customer.id);
+  const noShow = booking ? null : noShowBookingFor(customer.id);
   const last = lastMessage(customer.id);
   let status = "later";
   if (booking && booking.status === "confirmed") status = "confirmed";
@@ -180,6 +204,7 @@ function decorateCustomer(customer) {
     dueDate,
     status,
     booking: publicBooking(booking),
+    noShow: publicNoShow(noShow),
     lastReminder: last
       ? `${last.direction === "out" ? "WhatsApp" : "Reply"} · ${last.created_at.slice(0, 10)}`
       : "Not sent",
@@ -203,9 +228,11 @@ function ownedCustomer(user, customerId) {
 
 function listDue(ownerId, filter = "all") {
   const rows = db.prepare("SELECT * FROM customers WHERE owner_id = ? ORDER BY name").all(ownerId).map(decorateCustomer);
-  const visible = rows.filter((row) => row.status !== "later" || filter === "all-vehicles");
-  if (filter === "all") return visible.filter((row) => ["due", "overdue", "booked", "confirmed"].includes(row.status));
-  if (filter === "booked") return visible.filter((row) => row.booking);
+  const visible = rows.filter((row) => row.status !== "later" || row.noShow || filter === "all-vehicles");
+  if (filter === "all") {
+    return visible.filter((row) => ["due", "overdue", "booked", "confirmed"].includes(row.status) || row.noShow);
+  }
+  if (filter === "booked") return visible.filter((row) => row.booking || row.noShow);
   return visible.filter((row) => row.status === filter);
 }
 
@@ -367,12 +394,14 @@ function dashboardPayload(user, filter) {
 function crmPayload(user) {
   const ownerId = dataOwnerId(user);
   const bookings = listDue(ownerId, "booked");
+  const active = bookings.filter((row) => row.booking);
   const unread = threadSummaries(ownerId).reduce((sum, thread) => sum + thread.unread, 0);
   return {
     user: publicUser(user),
     stats: {
       unread,
-      ...bookingStats(bookings),
+      ...bookingStats(active),
+      notArrived: bookings.filter((row) => (row.booking && row.booking.arrival === "not_arrived") || row.noShow).length,
     },
     bookings,
     whatsapp: whatsappStatus(),
@@ -432,6 +461,7 @@ function serveStatic(req, res, url) {
   if (path === "/") path = "/index.html";
   if (path === "/login") path = "/login.html";
   if (path.startsWith("/book/")) path = "/book.html";
+  if (path.startsWith("/staff/")) path = "/staff.html";
   const file = resolve(publicDir, `.${path}`);
   if (!file.startsWith(publicDir) || !existsSync(file)) {
     send(res, 404, "Not found");
@@ -536,7 +566,14 @@ async function handleApi(req, res, url) {
       booking: (() => {
         const booking = bookingFor(customer.id);
         return booking
-          ? { ...booking, date: booking.slot_date, time: booking.slot_time, arrival: booking.arrival || "waiting" }
+          ? {
+              date: booking.slot_date,
+              time: booking.slot_time,
+              status: booking.status,
+              arrival: booking.arrival || "waiting",
+              slot_date: booking.slot_date,
+              slot_time: booking.slot_time,
+            }
           : null;
       })(),
     });
@@ -563,7 +600,7 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: `Already booked for ${existing.slot_date} at ${existing.slot_time}` });
       return;
     }
-    db.prepare(
+    const inserted = db.prepare(
       "INSERT INTO bookings (customer_id, slot_date, slot_time, status, arrival, created_at) VALUES (?, ?, ?, 'booked', 'waiting', ?)"
     ).run(customer.id, date, time, nowIso());
     recordMessage({
@@ -573,8 +610,77 @@ async function handleApi(req, res, url) {
       bookingToken: bookMatch[1],
       status: "received",
     });
+    try {
+      await afterCustomerBooked(Number(inserted.lastInsertRowid));
+    } catch {
+      // Booking is saved even if a staff alert cannot be recorded.
+    }
     send(res, 200, { ok: true, date, time, status: "booked", arrival: "waiting" });
     return;
+  }
+
+  const staffContactApi = pathname.match(/^\/api\/staff\/contact\/([a-f0-9]+)$/);
+  if (staffContactApi && req.method === "GET") {
+    const page = getStaffPage("contact", staffContactApi[1]);
+    if (!page) {
+      send(res, 404, { error: "This staff link is not valid" });
+      return;
+    }
+    send(res, 200, page);
+    return;
+  }
+
+  if (staffContactApi && req.method === "POST") {
+    const body = parseJson(await readBody(req));
+    const result = markStaffContact(staffContactApi[1], body.mark);
+    if (result.error) {
+      send(res, result.status || 400, { error: result.error, page: result.page });
+      return;
+    }
+    send(res, 200, result.page);
+    return;
+  }
+
+  const staffArrivalApi = pathname.match(/^\/api\/staff\/arrival\/([a-f0-9]+)$/);
+  if (staffArrivalApi && req.method === "GET") {
+    const page = getStaffPage("arrival", staffArrivalApi[1]);
+    if (!page) {
+      send(res, 404, { error: "This staff link is not valid" });
+      return;
+    }
+    send(res, 200, page);
+    return;
+  }
+
+  if (staffArrivalApi && req.method === "POST") {
+    const body = parseJson(await readBody(req));
+    const result = markStaffArrival(staffArrivalApi[1], body.arrival);
+    if (result.error) {
+      send(res, result.status || 400, { error: result.error, page: result.page });
+      return;
+    }
+    if (result.restartFollowUp) {
+      const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(result.customerId);
+      if (customer) await sendReminder(customer);
+    }
+    send(res, 200, result.page);
+    return;
+  }
+
+  if (process.env.ALLOW_TEST_CLOCK === "1") {
+    if (req.method === "POST" && pathname === "/api/dev/clock") {
+      const body = parseJson(await readBody(req));
+      try {
+        send(res, 200, { now: setTestNow(body.now) });
+      } catch (error) {
+        send(res, 400, { error: error.message || "Clock time is not valid" });
+      }
+      return;
+    }
+    if (req.method === "POST" && pathname === "/api/dev/staff-alerts") {
+      send(res, 200, await processStaffAlerts());
+      return;
+    }
   }
 
   const user = currentUser(req);
@@ -686,6 +792,48 @@ async function handleApi(req, res, url) {
     }
     db.prepare("DELETE FROM users WHERE id = ?").run(target.id);
     send(res, 200, { ok: true });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/team-numbers") {
+    if (!requireAdmin(user, res)) return;
+    send(res, 200, { numbers: listTeamNumbers() });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/team-numbers") {
+    if (!requireAdmin(user, res)) return;
+    const body = parseJson(await readBody(req));
+    const result = createTeamNumber(body);
+    if (result.error) {
+      send(res, result.status || 400, { error: result.error });
+      return;
+    }
+    send(res, 200, result);
+    return;
+  }
+
+  const teamNumberMatch = pathname.match(/^\/api\/team-numbers\/(\d+)$/);
+  if (teamNumberMatch && req.method === "PATCH") {
+    if (!requireAdmin(user, res)) return;
+    const body = parseJson(await readBody(req));
+    const result = updateTeamNumber(teamNumberMatch[1], body);
+    if (result.error) {
+      send(res, result.status || 400, { error: result.error });
+      return;
+    }
+    send(res, 200, result);
+    return;
+  }
+
+  if (teamNumberMatch && req.method === "DELETE") {
+    if (!requireAdmin(user, res)) return;
+    const result = deleteTeamNumber(teamNumberMatch[1]);
+    if (result.error) {
+      send(res, result.status || 400, { error: result.error });
+      return;
+    }
+    send(res, 200, result);
     return;
   }
 
@@ -901,6 +1049,17 @@ async function handleApi(req, res, url) {
       send(res, 400, { error: "Arrival must be arrived, not_arrived, or waiting" });
       return;
     }
+    if (arrival === "not_arrived") {
+      closeNoShow(booking);
+      await sendReminder(customer);
+      const latest = latestBookingFor(customer.id);
+      send(res, 200, {
+        ok: true,
+        booking: publicBooking(latest),
+        customer: decorateCustomer(customer),
+      });
+      return;
+    }
     db.prepare("UPDATE bookings SET arrival = ? WHERE id = ?").run(arrival, booking.id);
     send(res, 200, { ok: true, booking: publicBooking(bookingFor(customer.id)), customer: decorateCustomer(customer) });
     return;
@@ -1081,6 +1240,12 @@ const server = createServer(async (req, res) => {
     send(res, 400, { error: error.message || "Request failed" });
   }
 });
+
+const staffAlertEveryMs = Number(process.env.STAFF_ALERT_INTERVAL_MS || 30000);
+setInterval(() => {
+  processStaffAlerts().catch(() => {});
+}, staffAlertEveryMs);
+processStaffAlerts().catch(() => {});
 
 server.listen(port, "0.0.0.0", () => {
   console.log(`Service desk listening on http://127.0.0.1:${port}`);
