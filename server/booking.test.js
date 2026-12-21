@@ -122,8 +122,13 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
 
     const thread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(thread.response.status, 200);
-    assert.match(thread.data.messages.at(-1).body, /Please book/);
+    assert.ok(thread.data.messages.some((message) => /Please book/.test(message.body)));
+    const bookingConfirmation = thread.data.messages.find((message) => message.templateName === "service_booking_confirmed");
+    assert.ok(bookingConfirmation, "booking confirmation should be recorded");
+    assert.equal(bookingConfirmation.direction, "out");
+    assert.equal(bookingConfirmation.status, "recorded");
     assert.equal(thread.data.customer.booking.status, "booked");
+    assert.ok(thread.data.customer.booking.followUpReminderAt);
 
     const adminConfirm = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",
