@@ -33,7 +33,7 @@ When Railway cannot open Insights, use the office PC connector. The admin create
 
 On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
 
-- **Admin dashboard:** due customers, reminder campaigns, due-template follow-up, booking confirmation, 2-hour reminder, and read-only booked, confirmed, and arrival status
+- **Admin dashboard:** due customers, reminder campaigns, due-template follow-up, booking confirmation, 2-hour reminder, contact status, staff-alert sends, saved team numbers, and read-only booked, confirmed, arrival, no-show, and follow-up restart status
 - **Settings:** Workshop, Connections, Uploads, Mobile number, and Office PC tabs
 - **Users:** admin creates admin or CRM staff accounts, shows each account role, changes another account's role, resets passwords, and disables or deletes accounts. The last active admin cannot be disabled, demoted, or deleted.
 - **CRM dashboard:** booking confirmation, arrival, and inbox counts

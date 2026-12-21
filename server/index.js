@@ -199,18 +199,21 @@ function lastDueReminderSend(customerId) {
     .get(customerId);
 }
 
-function followUpFields(customer, dueDate, booking) {
+function followUpFields(customer, dueDate, booking, noShow) {
   const lastDue = lastDueReminderSend(customer.id);
-  const confirmation = booking ? lastTemplateMessage(customer.id, BOOKING_CONFIRMATION_TEMPLATE) : null;
-  const twoHourMessage = booking ? lastTemplateMessage(customer.id, BOOKING_TWO_HOUR_TEMPLATE) : null;
+  const slot = booking || noShow;
+  const confirmation = slot ? lastTemplateMessage(customer.id, BOOKING_CONFIRMATION_TEMPLATE) : null;
+  const twoHourMessage = slot ? lastTemplateMessage(customer.id, BOOKING_TWO_HOUR_TEMPLATE) : null;
   const daysUntilDue = dueDate ? diffDays(todayIso(), dueDate) : null;
+  const followUpRestarted = Boolean(noShow) && !booking;
   return {
-    customerFollowUp: booking ? "stopped" : "on",
+    customerFollowUp: booking ? "stopped" : followUpRestarted ? "restarted" : "on",
     followUpStopped: Boolean(booking),
+    followUpRestarted,
     nextDueTemplate: booking ? "" : dueTemplateName(daysUntilDue),
     lastDueTemplate: lastDue ? lastDue.template_name : "",
     lastDueSentAt: lastDue ? lastDue.sent_at : "",
-    bookingConfirmation: booking
+    bookingConfirmation: slot
       ? {
           sent: Boolean(confirmation),
           status: confirmation ? confirmation.status : "",
@@ -218,13 +221,20 @@ function followUpFields(customer, dueDate, booking) {
           templateName: BOOKING_CONFIRMATION_TEMPLATE,
         }
       : null,
-    twoHourReminder: booking
+    twoHourReminder: slot
       ? {
-          scheduledAt: booking.follow_up_reminder_at || "",
-          sentAt: booking.follow_up_sent_at || "",
-          sent: Boolean(booking.follow_up_sent_at),
+          scheduledAt: slot.follow_up_reminder_at || "",
+          sentAt: slot.follow_up_sent_at || "",
+          sent: Boolean(slot.follow_up_sent_at),
+          cancelled: followUpRestarted && !slot.follow_up_sent_at,
           templateName: BOOKING_TWO_HOUR_TEMPLATE,
-          status: twoHourMessage ? twoHourMessage.status : booking.follow_up_sent_at ? "recorded" : "scheduled",
+          status: twoHourMessage
+            ? twoHourMessage.status
+            : slot.follow_up_sent_at
+              ? "recorded"
+              : followUpRestarted
+                ? "cancelled"
+                : "scheduled",
         }
       : null,
   };
@@ -269,8 +279,32 @@ function decorateCustomer(customer) {
       ? `${last.direction === "out" ? "WhatsApp" : "Reply"} · ${last.created_at.slice(0, 10)}`
       : "Not sent",
     source: customer.source,
-    ...followUpFields(customer, dueDate, booking),
+    ...followUpFields(customer, dueDate, booking, noShow),
   };
+}
+
+function staffAlertSends(ownerId) {
+  return db
+    .prepare(
+      `SELECT a.id, a.booking_id, a.customer_id, a.mobile, a.kind, a.template_name, a.status, a.created_at, c.name
+       FROM staff_alert_log a
+       JOIN customers c ON c.id = a.customer_id
+       WHERE c.owner_id = ?
+       ORDER BY a.id DESC
+       LIMIT 24`
+    )
+    .all(ownerId)
+    .map((row) => ({
+      id: row.id,
+      bookingId: row.booking_id,
+      customerId: row.customer_id,
+      name: row.name,
+      mobile: row.mobile,
+      kind: row.kind,
+      templateName: row.template_name,
+      status: row.status,
+      createdAt: row.created_at,
+    }));
 }
 
 function reminderSends(ownerId) {
@@ -656,6 +690,16 @@ function dashboardPayload(user, filter) {
   const bookings = listDue(user.id, "booked");
   const campaigns = db.prepare("SELECT * FROM campaigns WHERE owner_id = ? ORDER BY id DESC").all(user.id);
   const unread = threadSummaries(user.id).reduce((sum, thread) => sum + thread.unread, 0);
+  const alerts = staffAlertSends(user.id);
+  const teamNumbers = listTeamNumbers(user.id);
+  const staffAlertsSent = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+       FROM staff_alert_log a
+       JOIN customers c ON c.id = a.customer_id
+       WHERE c.owner_id = ?`
+    )
+    .get(user.id).n;
   return {
     user: publicUser(user),
     stats: {
@@ -663,15 +707,24 @@ function dashboardPayload(user, filter) {
       overdue: allDue.filter((row) => row.status === "overdue").length,
       campaignsLive: campaigns.filter((row) => row.status === "sent" || row.status === "live").length,
       followUpStopped: allDue.filter((row) => row.followUpStopped).length,
+      followUpRestarted: allDue.filter((row) => row.followUpRestarted).length,
       confirmationsSent: bookings.filter((row) => row.bookingConfirmation && row.bookingConfirmation.sent).length,
       twoHourSent: bookings.filter((row) => row.twoHourReminder && row.twoHourReminder.sent).length,
-      twoHourScheduled: bookings.filter((row) => row.twoHourReminder && !row.twoHourReminder.sent).length,
+      twoHourScheduled: bookings.filter((row) => row.twoHourReminder && !row.twoHourReminder.sent && !row.twoHourReminder.cancelled)
+        .length,
+      contacted: bookings.filter((row) => (row.booking || row.noShow) && (row.booking || row.noShow).contactStatus === "contacted")
+        .length,
+      noShows: allDue.filter((row) => row.noShow).length,
+      staffAlertsSent,
+      teamNumbers: teamNumbers.length,
       unread,
       ...bookingStats(allDue),
     },
     customers: due,
     bookings,
     reminderSends: reminderSends(user.id),
+    staffAlertSends: alerts,
+    teamNumbers,
     campaigns,
     settings: getUserSettings(user.id),
     connections: {

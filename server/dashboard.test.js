@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -195,6 +196,142 @@ test("admin dashboard shows reminder, confirmation, 2-hour, and read-only bookin
     assert.equal(afterArrive.data.stats.confirmed, 1);
     assert.equal(afterArrive.data.stats.arrived, 1);
     assert.equal(afterArrive.data.bookings[0].booking.arrival, "arrived");
+    assert.ok(Array.isArray(afterArrive.data.staffAlertSends));
+    assert.ok(Array.isArray(afterArrive.data.teamNumbers));
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
+
+function tokenFromUrl(url, prefix) {
+  const match = String(url || "").match(new RegExp(`${prefix}/([a-f0-9]+)`));
+  return match ? match[1] : "";
+}
+
+test("admin dashboard shows contact, staff alerts, team numbers, and follow-up restart", async () => {
+  const dbDir = mkdtempSync(join(tmpdir(), "dashboard-staff-"));
+  const dbPath = join(dbDir, "test.sqlite");
+  const port = 19900 + Math.floor(Math.random() * 400);
+  const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATABASE_PATH: dbPath,
+      ADMIN_USER_ID: "desk-admin",
+      ADMIN_PASSWORD: "local-test-pass",
+      JWT_SECRET: "dashboard-staff-secret",
+      BOTSPACE_API_KEY: "",
+      BOTSPACE_CHANNEL_ID: "",
+      WHATSAPP_TOKEN: "",
+      WHATSAPP_PHONE_NUMBER_ID: "",
+      FOLLOWUP_TICK_MS: "600000",
+      STAFF_ALERT_INTERVAL_MS: "600000",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHealth(base);
+    const login = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "desk-admin", password: "local-test-pass" },
+    });
+    const adminToken = login.data.token;
+    await json(base, "/api/users", {
+      method: "POST",
+      token: adminToken,
+      body: { userId: "crm-staff", password: "staff-pass" },
+    });
+    const staffLogin = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "crm-staff", password: "staff-pass" },
+    });
+    const staffToken = staffLogin.data.token;
+
+    const today = todayIso();
+    const csv = csvFor([
+      `MATDASHNS,MH12DANOSHOW,No Show,9876500211,Nexon,2028-01-01,2026-01-01,${addDaysIso(today, 7)}`,
+    ]);
+    const imported = await fetch(`${base}/api/import/csv`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${adminToken}`,
+        "Content-Type": "text/csv",
+      },
+      body: csv,
+    });
+    assert.equal(imported.status, 200);
+
+    const saved = await json(base, "/api/team-numbers", {
+      method: "POST",
+      token: adminToken,
+      body: { name: "Desk lead", mobile: "9000000211" },
+    });
+    assert.equal(saved.response.status, 200);
+
+    const before = await json(base, "/api/dashboard?filter=all", { token: adminToken });
+    const customer = before.data.customers.find((row) => row.chassis === "MATDASHNS");
+    assert.ok(customer);
+    const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });
+    const slots = await json(base, `/api/book/${preview.data.token}`);
+    const booked = await json(base, `/api/book/${preview.data.token}`, {
+      method: "POST",
+      body: { date: slots.data.slots.days[0], time: slots.data.slots.times[0] },
+    });
+    assert.equal(booked.response.status, 200);
+
+    const afterBook = await json(base, "/api/dashboard?filter=booked", { token: adminToken });
+    assert.equal(afterBook.data.teamNumbers.length, 1);
+    assert.equal(afterBook.data.teamNumbers[0].name, "Desk lead");
+    assert.equal(afterBook.data.teamNumbers[0].mobile, "9000000211");
+    assert.equal(afterBook.data.stats.teamNumbers, 1);
+    assert.equal(afterBook.data.staffAlertSends.length, 1);
+    assert.equal(afterBook.data.staffAlertSends[0].templateName, "staff_booking_alert");
+    assert.equal(afterBook.data.staffAlertSends[0].kind, "booking");
+    assert.equal(afterBook.data.staffAlertSends[0].staffUrl, undefined);
+    assert.equal(afterBook.data.bookings[0].booking.contactStatus, "");
+    assert.equal(afterBook.data.stats.staffAlertsSent, 1);
+
+    const db = new DatabaseSync(dbPath);
+    const alert = db.prepare("SELECT staff_url FROM staff_alert_log WHERE kind = 'booking' ORDER BY id DESC LIMIT 1").get();
+    db.close();
+    const contactToken = tokenFromUrl(alert.staff_url, "/staff/contact");
+    const contacted = await json(base, `/api/staff/contact/${contactToken}`, {
+      method: "POST",
+      body: { mark: "contacted" },
+    });
+    assert.equal(contacted.response.status, 200);
+
+    const afterContact = await json(base, "/api/dashboard?filter=booked", { token: adminToken });
+    assert.equal(afterContact.data.bookings[0].booking.contactStatus, "contacted");
+    assert.equal(afterContact.data.stats.contacted, 1);
+
+    const staffDashboard = await json(base, "/api/dashboard", { token: staffToken });
+    assert.equal(staffDashboard.response.status, 403);
+
+    const noShow = await json(base, `/api/customers/${customer.id}/arrival`, {
+      method: "POST",
+      token: staffToken,
+      body: { arrival: "not_arrived" },
+    });
+    assert.equal(noShow.response.status, 200);
+
+    const afterNoShow = await json(base, "/api/dashboard?filter=all", { token: adminToken });
+    const noShowRow = afterNoShow.data.customers.find((row) => row.id === customer.id);
+    assert.equal(noShowRow.booking, null);
+    assert.equal(noShowRow.noShow.arrival, "not_arrived");
+    assert.equal(noShowRow.followUpStopped, false);
+    assert.equal(noShowRow.followUpRestarted, true);
+    assert.equal(noShowRow.customerFollowUp, "restarted");
+    assert.equal(noShowRow.twoHourReminder.cancelled, true);
+    assert.equal(afterNoShow.data.stats.followUpRestarted, 1);
+    assert.equal(afterNoShow.data.stats.noShows, 1);
+    assert.equal(afterNoShow.data.stats.followUpStopped, 0);
+    const followRow = afterNoShow.data.bookings.find((row) => row.id === customer.id);
+    assert.equal(followRow.noShow.contactStatus, "contacted");
+    assert.equal(followRow.twoHourReminder.cancelled, true);
   } finally {
     child.kill("SIGTERM");
   }

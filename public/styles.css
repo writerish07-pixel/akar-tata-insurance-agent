@@ -49,7 +49,7 @@ body {
 
 .app {
   display: grid;
-  grid-template-columns: 230px 1fr;
+  grid-template-columns: 230px minmax(0, 1fr);
   min-height: calc(100vh - 30px);
 }
 
@@ -124,6 +124,7 @@ body {
 }
 
 main {
+  min-width: 0;
   padding: 1.25rem 1.4rem 2rem;
 }
 
@@ -140,6 +141,7 @@ main {
   justify-content: space-between;
   gap: 1rem;
   align-items: flex-end;
+  flex-wrap: wrap;
   margin-bottom: 1rem;
 }
 
@@ -290,8 +292,12 @@ main {
 
 .admin-grid {
   display: grid;
-  grid-template-columns: 1.4fr 0.9fr;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 0.9fr);
   gap: 1rem;
+}
+
+.admin-grid > * {
+  min-width: 0;
 }
 
 .stack {
@@ -301,6 +307,7 @@ main {
 }
 
 .panel {
+  min-width: 0;
   padding: 1rem;
 }
 
@@ -340,6 +347,7 @@ main {
 }
 
 .table-wrap {
+  max-width: 100%;
   overflow: auto;
 }
 
