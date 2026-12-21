@@ -57,8 +57,10 @@ Staff also cannot open another workshop’s data. Confirm booking, arrival, thre
 Admin can open:
 
 1. **Dashboard** (`#admin`)
-   - Clean due-customer view: Due soon, Overdue, campaigns sent, booked slots
-   - Due list with filters, **Remind**, and booked or confirmed status as read-only
+   - Clean due-customer view: Due soon, Overdue, campaigns sent, booked slots, confirmed bookings, follow-up stopped, booking confirmations, and 2-hour reminders
+   - Due list with filters, **Remind**, due-template follow-up, and booked, confirmed, and arrival status as read-only
+   - Booking follow-up list: slot, confirmation, 2-hour reminder, and arrival as read-only
+   - Reminder sends for due templates, booking confirmation, and the 2-hour reminder
    - Reminder campaigns: create and send
    - Preview customer message
 2. **Customer message** (`#customer`)
@@ -91,6 +93,7 @@ Sidebar
 Dashboard
   Stats row
   Due customers          Reminder campaigns
+  Booking follow-up      Reminder sends
 
 Settings
   [Workshop] [Connections] [Uploads] [Office PC]

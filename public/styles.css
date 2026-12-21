@@ -230,6 +230,14 @@ main {
   margin-bottom: 1rem;
 }
 
+.dashboard-stats {
+  grid-template-columns: repeat(4, 1fr);
+}
+
+.followup-grid {
+  margin-top: 1rem;
+}
+
 .booking-stats {
   grid-template-columns: repeat(5, 1fr);
 }
@@ -395,6 +403,16 @@ th {
 .tag.not_arrived {
   background: var(--red-bg);
   color: var(--red);
+}
+
+.tag.stopped {
+  background: var(--amber-bg);
+  color: var(--amber);
+}
+
+.tag.on {
+  background: var(--green-bg);
+  color: var(--green);
 }
 
 .booking-cell {
@@ -953,6 +971,7 @@ th {
   .inbox,
   .customer-layout,
   .stats,
+  .dashboard-stats,
   .booking-stats {
     grid-template-columns: 1fr;
   }
