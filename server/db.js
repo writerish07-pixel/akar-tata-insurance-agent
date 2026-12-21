@@ -132,6 +132,15 @@ db.exec(`
     status TEXT NOT NULL,
     created_at TEXT NOT NULL
   );
+
+  CREATE TABLE IF NOT EXISTS due_reminder_sends (
+    customer_id INTEGER NOT NULL,
+    due_date TEXT NOT NULL,
+    template_name TEXT NOT NULL,
+    sent_at TEXT NOT NULL,
+    PRIMARY KEY (customer_id, due_date, template_name),
+    FOREIGN KEY (customer_id) REFERENCES customers(id)
+  );
 `);
 
 function columnNames(table) {
@@ -161,6 +170,9 @@ ensureColumn("bookings", "arrival_token", "TEXT");
 ensureColumn("bookings", "staff_booking_alert_at", "TEXT");
 ensureColumn("bookings", "staff_today_alert_at", "TEXT");
 ensureColumn("bookings", "staff_showup_alert_at", "TEXT");
+ensureColumn("bookings", "follow_up_reminder_at", "TEXT");
+ensureColumn("bookings", "follow_up_sent_at", "TEXT");
+ensureColumn("messages", "template_name", "TEXT");
 
 // Customer bookings used to be stored as confirmed without a staff confirm step.
 db.exec(`

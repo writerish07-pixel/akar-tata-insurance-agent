@@ -49,6 +49,21 @@ import {
   setTestNow,
   updateTeamNumber,
 } from "./staff-alerts.js";
+import {
+  BOOKING_CONFIRMATION_BODY,
+  BOOKING_CONFIRMATION_TEMPLATE,
+  BOOKING_TWO_HOUR_BODY,
+  BOOKING_TWO_HOUR_TEMPLATE,
+  confirmationTemplateVariables,
+  dueTemplateName,
+  dueTemplateVariables,
+  fillTemplate,
+  firstName,
+  reminderClock,
+  twoHourReminderAt,
+  twoHourTemplateVariables,
+  vehicleLabel,
+} from "./templates.js";
 import { parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -155,6 +170,8 @@ function publicBooking(booking) {
     confirmedAt: booking.confirmed_at || "",
     contactStatus: booking.contact_status || "",
     closed: !isActiveBooking(booking),
+    followUpReminderAt: booking.follow_up_reminder_at || "",
+    followUpSentAt: booking.follow_up_sent_at || "",
   };
 }
 
@@ -257,31 +274,95 @@ function bookingUrl(customer, token) {
 }
 
 function reminderText(customer, token) {
-  const settings = getUserSettings(customer.owner_id);
-  const vehicle = [customer.model, customer.registration || customer.chassis].filter(Boolean).join(" · ");
   const due = decorateCustomer(customer).dueDate || "soon";
-  return `Namaste ${customer.name.split(" ")[0]}, your Tata ${vehicle} is due for service around ${due}. Book a slot at ${settings.dealership}.`;
+  const url = bookingUrl(customer, token);
+  return `Hello ${firstName(customer.name)}, your ${vehicleLabel(customer)} is due for service on ${due}. Book a slot: ${url}. Akar Tata, Pune`;
 }
 
-function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status }) {
+function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status, templateName }) {
   const result = db
     .prepare(
-      `INSERT INTO messages (customer_id, direction, body, booking_token, campaign_id, wa_id, status, created_at)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO messages (customer_id, direction, body, booking_token, campaign_id, wa_id, status, created_at, template_name)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
-    .run(customerId, direction, body, bookingToken || null, campaignId || null, waId || "", status, nowIso());
+    .run(
+      customerId,
+      direction,
+      body,
+      bookingToken || null,
+      campaignId || null,
+      waId || "",
+      status,
+      nowIso(),
+      templateName || null
+    );
   return Number(result.lastInsertRowid);
 }
 
-async function sendReminder(customer, campaignId = null) {
+function dueReminderAlreadySent(customerId, dueDate, templateName) {
+  return Boolean(
+    db
+      .prepare("SELECT 1 FROM due_reminder_sends WHERE customer_id = ? AND due_date = ? AND template_name = ?")
+      .get(customerId, dueDate, templateName)
+  );
+}
+
+function markDueReminderSent(customerId, dueDate, templateName) {
+  db.prepare(
+    `INSERT INTO due_reminder_sends (customer_id, due_date, template_name, sent_at)
+     VALUES (?, ?, ?, ?)
+     ON CONFLICT(customer_id, due_date, template_name) DO UPDATE SET sent_at = excluded.sent_at`
+  ).run(customerId, dueDate, templateName, nowIso());
+}
+
+function reminderPlan(customer) {
+  const decorated = decorateCustomer(customer);
+  const booking = bookingFor(customer.id);
+  if (booking) {
+    return { skip: true, reason: "booked", templateName: "", dueDate: decorated.dueDate, daysUntilDue: null };
+  }
+  const dueDate = decorated.dueDate;
+  const daysUntilDue = dueDate ? diffDays(todayIso(), dueDate) : null;
+  const templateName = dueTemplateName(daysUntilDue);
+  if (!templateName) {
+    return { skip: true, reason: "no-matching-step", templateName: "", dueDate, daysUntilDue };
+  }
+  return { skip: false, reason: "", templateName, dueDate, daysUntilDue };
+}
+
+async function sendReminder(customer, campaignId = null, { once = false } = {}) {
+  const plan = reminderPlan(customer);
+  if (plan.skip) {
+    return {
+      ok: true,
+      skipped: true,
+      reason: plan.reason,
+      templateName: "",
+      status: "skipped",
+      mode: whatsappStatus().mode,
+    };
+  }
+  if (once && dueReminderAlreadySent(customer.id, plan.dueDate, plan.templateName)) {
+    return {
+      ok: true,
+      skipped: true,
+      reason: "already-sent",
+      templateName: plan.templateName,
+      status: "skipped",
+      mode: whatsappStatus().mode,
+    };
+  }
   const token = ensureToken(customer.id);
-  const body = reminderText(customer, token);
   const url = bookingUrl(customer, token);
+  const variables = dueTemplateVariables({ customer, dueDate: plan.dueDate, bookingUrl: url });
+  const body = reminderText(customer, token);
   const result = await sendWhatsApp({
     mobile: customer.mobile,
-    body: `${body} ${url}`,
+    body,
     bookingUrl: url,
     useTemplate: true,
+    templateName: plan.templateName,
+    templateVariables: variables,
   });
   recordMessage({
     customerId: customer.id,
@@ -291,8 +372,144 @@ async function sendReminder(customer, campaignId = null) {
     campaignId,
     waId: result.waId,
     status: result.status,
+    templateName: plan.templateName,
+  });
+  if (result.ok) markDueReminderSent(customer.id, plan.dueDate, plan.templateName);
+  return { ...result, templateName: plan.templateName, skipped: false };
+}
+
+async function restartCustomerFollowUp(customer) {
+  const decorated = decorateCustomer(customer);
+  const dueDate = decorated.dueDate;
+  const daysUntilDue = dueDate ? diffDays(todayIso(), dueDate) : null;
+  let templateName = dueTemplateName(daysUntilDue);
+  if (!templateName && dueDate && daysUntilDue != null && daysUntilDue <= 0) {
+    templateName = "service_due_today";
+  }
+  const token = ensureToken(customer.id);
+  const url = bookingUrl(customer, token);
+  if (templateName) {
+    if (dueReminderAlreadySent(customer.id, dueDate, templateName)) {
+      return { ok: true, skipped: true, reason: "already-sent", templateName };
+    }
+    const variables = dueTemplateVariables({ customer, dueDate, bookingUrl: url });
+    const body = reminderText(customer, token);
+    const result = await sendWhatsApp({
+      mobile: customer.mobile,
+      body,
+      bookingUrl: url,
+      useTemplate: true,
+      templateName,
+      templateVariables: variables,
+    });
+    recordMessage({
+      customerId: customer.id,
+      direction: "out",
+      body,
+      bookingToken: token,
+      waId: result.waId,
+      status: result.status,
+      templateName,
+    });
+    if (result.ok) markDueReminderSent(customer.id, dueDate, templateName);
+    return { ...result, templateName, skipped: false };
+  }
+  const body = reminderText(customer, token);
+  const result = await sendWhatsApp({
+    mobile: customer.mobile,
+    body,
+    bookingUrl: url,
+  });
+  recordMessage({
+    customerId: customer.id,
+    direction: "out",
+    body,
+    bookingToken: token,
+    waId: result.waId,
+    status: result.status,
+  });
+  return { ...result, templateName: "", skipped: false };
+}
+
+async function sendBookingConfirmation(customer, booking) {
+  const variables = confirmationTemplateVariables({
+    customer,
+    date: booking.slot_date,
+    time: booking.slot_time,
+  });
+  const body = fillTemplate(BOOKING_CONFIRMATION_BODY, variables);
+  const result = await sendWhatsApp({
+    mobile: customer.mobile,
+    body,
+    useTemplate: true,
+    templateName: BOOKING_CONFIRMATION_TEMPLATE,
+    templateVariables: variables,
+  });
+  recordMessage({
+    customerId: customer.id,
+    direction: "out",
+    body,
+    waId: result.waId,
+    status: result.status,
+    templateName: BOOKING_CONFIRMATION_TEMPLATE,
   });
   return result;
+}
+
+function scheduleBookingFollowUp(bookingId, slotDate, slotTime) {
+  const reminderAt = twoHourReminderAt(slotDate, slotTime);
+  const stamp = reminderAt ? reminderAt.toISOString() : "";
+  db.prepare("UPDATE bookings SET follow_up_reminder_at = ?, follow_up_sent_at = NULL WHERE id = ?").run(stamp, bookingId);
+  return stamp;
+}
+
+async function sendTwoHourReminder(customer, booking) {
+  const variables = twoHourTemplateVariables({ customer, time: booking.slot_time });
+  const body = fillTemplate(BOOKING_TWO_HOUR_BODY, variables);
+  const result = await sendWhatsApp({
+    mobile: customer.mobile,
+    body,
+    useTemplate: true,
+    templateName: BOOKING_TWO_HOUR_TEMPLATE,
+    templateVariables: variables,
+  });
+  recordMessage({
+    customerId: customer.id,
+    direction: "out",
+    body,
+    waId: result.waId,
+    status: result.status,
+    templateName: BOOKING_TWO_HOUR_TEMPLATE,
+  });
+  if (result.ok) {
+    db.prepare("UPDATE bookings SET follow_up_sent_at = ? WHERE id = ?").run(nowIso(), booking.id);
+  }
+  return result;
+}
+
+async function processFollowUps(now = reminderClock()) {
+  const stamp = now.toISOString();
+  const dueBookings = db
+    .prepare(
+      `SELECT * FROM bookings
+       WHERE status IN ('booked', 'confirmed')
+         AND (closed_at IS NULL OR closed_at = '')
+         AND follow_up_reminder_at IS NOT NULL
+         AND follow_up_reminder_at != ''
+         AND follow_up_sent_at IS NULL
+         AND follow_up_reminder_at <= ?`
+    )
+    .all(stamp);
+  for (const booking of dueBookings) {
+    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id);
+    if (!customer || !customer.mobile) continue;
+    await sendTwoHourReminder(customer, booking);
+  }
+
+  const customers = db.prepare("SELECT * FROM customers WHERE mobile IS NOT NULL AND mobile != ''").all();
+  for (const customer of customers) {
+    await sendReminder(customer, null, { once: true });
+  }
 }
 
 function findCustomerByMobile(mobile) {
@@ -600,9 +817,13 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: `Already booked for ${existing.slot_date} at ${existing.slot_time}` });
       return;
     }
-    const inserted = db.prepare(
-      "INSERT INTO bookings (customer_id, slot_date, slot_time, status, arrival, created_at) VALUES (?, ?, ?, 'booked', 'waiting', ?)"
-    ).run(customer.id, date, time, nowIso());
+    const inserted = db
+      .prepare(
+        "INSERT INTO bookings (customer_id, slot_date, slot_time, status, arrival, created_at) VALUES (?, ?, ?, 'booked', 'waiting', ?)"
+      )
+      .run(customer.id, date, time, nowIso());
+    const bookingId = Number(inserted.lastInsertRowid);
+    const followUpReminderAt = scheduleBookingFollowUp(bookingId, date, time);
     recordMessage({
       customerId: customer.id,
       direction: "in",
@@ -611,11 +832,26 @@ async function handleApi(req, res, url) {
       status: "received",
     });
     try {
-      await afterCustomerBooked(Number(inserted.lastInsertRowid));
+      await afterCustomerBooked(bookingId);
     } catch {
       // Booking is saved even if a staff alert cannot be recorded.
     }
-    send(res, 200, { ok: true, date, time, status: "booked", arrival: "waiting" });
+    const booking = db.prepare("SELECT * FROM bookings WHERE id = ?").get(bookingId);
+    const confirmation = await sendBookingConfirmation(customer, booking);
+    send(res, 200, {
+      ok: true,
+      date,
+      time,
+      status: "booked",
+      arrival: "waiting",
+      confirmation: {
+        ok: confirmation.ok,
+        mode: confirmation.mode,
+        status: confirmation.status,
+        templateName: BOOKING_CONFIRMATION_TEMPLATE,
+      },
+      followUpReminderAt,
+    });
     return;
   }
 
@@ -661,7 +897,7 @@ async function handleApi(req, res, url) {
     }
     if (result.restartFollowUp) {
       const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(result.customerId);
-      if (customer) await sendReminder(customer);
+      if (customer) await restartCustomerFollowUp(customer);
     }
     send(res, 200, result.page);
     return;
@@ -978,8 +1214,8 @@ async function handleApi(req, res, url) {
       .filter((row) => row && row.mobile);
     let sent = 0;
     for (const customer of customers) {
-      const result = await sendReminder(customer, campaign.id);
-      if (result.ok) sent += 1;
+      const result = await sendReminder(customer, campaign.id, { once: true });
+      if (result.ok && !result.skipped) sent += 1;
     }
     db.prepare("UPDATE campaigns SET status = 'sent', sent_count = ?, sent_at = ? WHERE id = ?").run(
       sent,
@@ -1051,7 +1287,7 @@ async function handleApi(req, res, url) {
     }
     if (arrival === "not_arrived") {
       closeNoShow(booking);
-      await sendReminder(customer);
+      await restartCustomerFollowUp(customer);
       const latest = latestBookingFor(customer.id);
       send(res, 200, {
         ok: true,
@@ -1074,7 +1310,11 @@ async function handleApi(req, res, url) {
       return;
     }
     const result = await sendReminder(customer);
-    send(res, 200, { result, bookingUrl: bookingUrl(customer, ensureToken(customer.id)) });
+    send(res, 200, {
+      result,
+      templateName: result.templateName || "",
+      bookingUrl: bookingUrl(customer, ensureToken(customer.id)),
+    });
     return;
   }
 
@@ -1106,6 +1346,7 @@ async function handleApi(req, res, url) {
         bookingToken: message.booking_token,
         bookingUrl: message.booking_token ? bookingUrl(customer, message.booking_token) : "",
         status: message.status,
+        templateName: message.template_name || "",
         createdAt: message.created_at,
       })),
     });
@@ -1139,6 +1380,23 @@ async function handleApi(req, res, url) {
       status: result.status,
     });
     send(res, 200, { ok: result.ok, mode: result.mode, status: result.status });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/dev/run-followups") {
+    if (!requireAdmin(user, res)) return;
+    if (whatsappStatus().live) {
+      send(res, 403, { error: "Follow-up simulation is only available in WhatsApp local mode." });
+      return;
+    }
+    const body = parseJson(await readBody(req));
+    const now = body.now ? new Date(body.now) : reminderClock();
+    if (Number.isNaN(now.getTime())) {
+      send(res, 400, { error: "A valid now timestamp is required" });
+      return;
+    }
+    await processFollowUps(now);
+    send(res, 200, { ok: true, now: now.toISOString() });
     return;
   }
 
@@ -1180,11 +1438,14 @@ async function handleApi(req, res, url) {
       return;
     }
     const token = ensureToken(customer.id);
+    const plan = reminderPlan(customer);
     send(res, 200, {
       customer: decorateCustomer(customer),
       body: reminderText(customer, token),
       bookingUrl: bookingUrl(customer, token),
       token,
+      templateName: plan.templateName,
+      reminderSkipReason: plan.reason,
       whatsappName: getUserSettings(user.id).whatsappName,
     });
     return;
@@ -1247,6 +1508,16 @@ setInterval(() => {
 }, staffAlertEveryMs);
 processStaffAlerts().catch(() => {});
 
+const followUpTickMs = Number(process.env.FOLLOWUP_TICK_MS || 30000);
+setInterval(() => {
+  processFollowUps().catch((error) => {
+    console.error(error.message || error);
+  });
+}, followUpTickMs);
+
 server.listen(port, "0.0.0.0", () => {
   console.log(`Service desk listening on http://127.0.0.1:${port}`);
+  processFollowUps().catch((error) => {
+    console.error(error.message || error);
+  });
 });

@@ -245,7 +245,13 @@ export function markStaffContact(token, mark) {
 
 export function closeNoShow(booking) {
   const stamp = nowIso();
-  db.prepare("UPDATE bookings SET arrival = 'not_arrived', closed_at = ? WHERE id = ?").run(stamp, booking.id);
+  if (booking.follow_up_sent_at) {
+    db.prepare("UPDATE bookings SET arrival = 'not_arrived', closed_at = ? WHERE id = ?").run(stamp, booking.id);
+  } else {
+    db.prepare(
+      "UPDATE bookings SET arrival = 'not_arrived', closed_at = ?, follow_up_reminder_at = NULL WHERE id = ?"
+    ).run(stamp, booking.id);
+  }
   return db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
 }
 

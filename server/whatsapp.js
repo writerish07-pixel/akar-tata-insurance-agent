@@ -87,7 +87,7 @@ async function botspaceSend(path, payload) {
   return result && result.id ? String(result.id) : "";
 }
 
-async function sendViaBotspace({ mobile, body, bookingUrl, useTemplate, templateName, templateVariables }) {
+async function sendViaBotspace({ mobile, body, bookingUrl, templateName, templateVariables }) {
   const phone = e164(mobile);
   const text = withBookingLink(body, bookingUrl);
   if (templateName) {
@@ -95,13 +95,6 @@ async function sendViaBotspace({ mobile, body, bookingUrl, useTemplate, template
       phone,
       templateId: templateName,
       variables: Array.isArray(templateVariables) ? templateVariables : [],
-    });
-  }
-  if (useTemplate && process.env.BOTSPACE_TEMPLATE_ID && bookingUrl) {
-    return botspaceSend("send-message", {
-      phone,
-      templateId: process.env.BOTSPACE_TEMPLATE_ID,
-      variables: [bookingUrl],
     });
   }
   return botspaceSend("send-session-message", {
@@ -113,9 +106,9 @@ async function sendViaBotspace({ mobile, body, bookingUrl, useTemplate, template
 async function sendViaMeta({ mobile, body, bookingUrl, templateName, templateVariables }) {
   const to = digits(mobile);
   if (templateName) {
-    const parameters = (Array.isArray(templateVariables) ? templateVariables : []).map((text) => ({
+    const parameters = (Array.isArray(templateVariables) ? templateVariables : []).map((value) => ({
       type: "text",
-      text: String(text ?? ""),
+      text: String(value ?? ""),
     }));
     return graphSend({
       messaging_product: "whatsapp",
@@ -124,27 +117,14 @@ async function sendViaMeta({ mobile, body, bookingUrl, templateName, templateVar
       template: {
         name: templateName,
         language: { code: process.env.WHATSAPP_TEMPLATE_LANG || "en" },
-        components: parameters.length ? [{ type: "body", parameters }] : [],
-      },
-    });
-  }
-  if (process.env.WHATSAPP_TEMPLATE_NAME && bookingUrl) {
-    const token = bookingUrl.split("/").pop();
-    return graphSend({
-      messaging_product: "whatsapp",
-      to,
-      type: "template",
-      template: {
-        name: process.env.WHATSAPP_TEMPLATE_NAME,
-        language: { code: process.env.WHATSAPP_TEMPLATE_LANG || "en" },
-        components: [
-          {
-            type: "button",
-            sub_type: "url",
-            index: "0",
-            parameters: [{ type: "text", text: token }],
-          },
-        ],
+        components: parameters.length
+          ? [
+              {
+                type: "body",
+                parameters,
+              },
+            ]
+          : [],
       },
     });
   }
@@ -176,12 +156,21 @@ export async function sendWhatsApp({
   body,
   bookingUrl,
   useTemplate = false,
-  templateName,
-  templateVariables,
-} = {}) {
+  templateName = "",
+  templateVariables = [],
+}) {
   const status = whatsappStatus();
   if (!mobile) {
     return { ok: false, mode: status.mode, status: "skipped", waId: "", error: "No mobile" };
+  }
+  if (useTemplate && !templateName) {
+    return {
+      ok: false,
+      mode: status.mode,
+      status: "failed",
+      waId: "",
+      error: "A Meta template name is required for this WhatsApp send.",
+    };
   }
   if (!status.live) {
     return { ok: true, mode: "local", status: "recorded", waId: `local-${Date.now()}` };
@@ -189,7 +178,7 @@ export async function sendWhatsApp({
 
   try {
     const waId = botspaceConfigured()
-      ? await sendViaBotspace({ mobile, body, bookingUrl, useTemplate, templateName, templateVariables })
+      ? await sendViaBotspace({ mobile, body, bookingUrl, templateName, templateVariables })
       : await sendViaMeta({ mobile, body, bookingUrl, templateName, templateVariables });
     return { ok: true, mode: "live", status: "sent", waId };
   } catch (error) {

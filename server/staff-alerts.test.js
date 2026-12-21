@@ -68,6 +68,7 @@ async function startDesk() {
       JWT_SECRET: "staff-alert-secret",
       ALLOW_TEST_CLOCK: "1",
       STAFF_ALERT_INTERVAL_MS: "600000",
+      FOLLOWUP_TICK_MS: "600000",
       BOTSPACE_API_KEY: "",
       BOTSPACE_CHANNEL_ID: "",
       WHATSAPP_TOKEN: "",
@@ -179,6 +180,8 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
       body: { date, time },
     });
     assert.equal(booked.response.status, 200);
+    assert.equal(booked.data.confirmation.templateName, "service_booking_confirmed");
+    assert.ok(booked.data.followUpReminderAt);
 
     const customerBook = await json(base, `/api/book/${bookingToken}`);
     assert.equal(customerBook.data.booking.contact_token, undefined);
@@ -216,6 +219,7 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
 
     const thread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(thread.data.messages.some((message) => /is confirmed for/.test(message.body)), false);
+    assert.equal(thread.data.messages.filter((message) => message.templateName === "service_booking_confirmed").length, 1);
 
     const changed = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
@@ -295,6 +299,20 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
 
     const reminderThread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(reminderThread.data.messages.some((message) => /due for service/.test(message.body)), true);
+    assert.equal(
+      reminderThread.data.messages.filter((message) => message.templateName === "service_booking_confirmed").length,
+      1
+    );
+    await json(base, "/api/dev/run-followups", {
+      method: "POST",
+      token: adminToken,
+      body: { now: booked.data.followUpReminderAt },
+    });
+    const afterCancelledReminder = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
+    assert.equal(
+      afterCancelledReminder.data.messages.some((message) => message.templateName === "service_booking_2_hour"),
+      false
+    );
 
     const reopen = await json(base, `/api/book/${bookingToken}`);
     assert.equal(reopen.data.booking, null);
