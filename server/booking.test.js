@@ -180,6 +180,19 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     });
     assert.equal(notArrived.response.status, 200);
     assert.equal(notArrived.data.booking.arrival, "not_arrived");
+    assert.equal(notArrived.data.booking.closed, true);
+    assert.equal(notArrived.data.customer.booking, null);
+    assert.equal(notArrived.data.customer.noShow.arrival, "not_arrived");
+
+    const rebookSlots = await json(base, `/api/book/${bookingToken}`);
+    assert.equal(rebookSlots.response.status, 200);
+    assert.equal(rebookSlots.data.booking, null);
+    const rebooked = await json(base, `/api/book/${bookingToken}`, {
+      method: "POST",
+      body: { date: rebookSlots.data.slots.days[1] || date, time },
+    });
+    assert.equal(rebooked.response.status, 200);
+    assert.equal(rebooked.data.status, "booked");
   } finally {
     child.kill("SIGTERM");
   }

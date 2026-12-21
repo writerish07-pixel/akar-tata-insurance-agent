@@ -144,7 +144,7 @@
             <div>
               <p class="eyebrow">Admin</p>
               <h2 id="settings-title">Settings</h2>
-              <p class="lede">Workshop details, connections, uploads, and the office PC connector.</p>
+              <p class="lede">Workshop details, connections, uploads, team WhatsApp numbers, and the office PC connector.</p>
             </div>
           </header>
 
@@ -152,6 +152,7 @@
             <button type="button" class="chip active" data-settings-tab="workshop">Workshop</button>
             <button type="button" class="chip" data-settings-tab="connections">Connections</button>
             <button type="button" class="chip" data-settings-tab="uploads">Uploads</button>
+            <button type="button" class="chip" data-settings-tab="mobile">Mobile number</button>
             <button type="button" class="chip" data-settings-tab="office">Office PC</button>
           </div>
 
@@ -217,6 +218,25 @@
               <button type="button" class="btn ghost small" id="download-sample">Download sample Excel</button>
               <label class="file-btn">Upload CSV or Excel <input id="csv-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
             </div>
+          </section>
+
+          <section class="panel settings-panel hidden" id="team-numbers-panel" data-settings-panel="mobile" aria-labelledby="team-numbers-heading">
+            <div class="panel-head">
+              <h3 id="team-numbers-heading">Mobile number</h3>
+            </div>
+            <p class="hint">
+              Save team WhatsApp numbers that receive booking alerts. These numbers are not desk logins. Staff open the links in those WhatsApps. They do not build a link.
+            </p>
+            <form class="settings" id="team-number-form">
+              <label>Team member name <input name="name" maxlength="80" required /></label>
+              <label>WhatsApp number <input name="mobile" inputmode="numeric" maxlength="13" required /></label>
+              <input type="hidden" name="id" />
+            </form>
+            <div class="settings-actions">
+              <button type="submit" form="team-number-form" class="btn small" id="save-team-number">Save number</button>
+              <button type="button" class="btn ghost small hidden" id="cancel-team-number">Cancel edit</button>
+            </div>
+            <ul class="key-list" id="team-number-list"></ul>
           </section>
 
           <section class="panel settings-panel hidden" id="upload-keys-panel" data-settings-panel="office" aria-labelledby="upload-keys-heading">
