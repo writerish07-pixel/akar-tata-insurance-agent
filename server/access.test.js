@@ -88,6 +88,15 @@ test("CRM staff cannot open admin settings and admin cannot use the CRM inbox", 
     const staffUsers = await json(base, "/api/users", { token: staffToken });
     assert.equal(staffUsers.response.status, 403);
 
+    const staffTeamList = await json(base, "/api/team-numbers", { token: staffToken });
+    assert.equal(staffTeamList.response.status, 403);
+    const staffTeamSave = await json(base, "/api/team-numbers", {
+      method: "POST",
+      token: staffToken,
+      body: { name: "Should not save", mobile: "9000000199" },
+    });
+    assert.equal(staffTeamSave.response.status, 403);
+
     const staffImport = await json(base, "/api/import/sample", { method: "POST", token: staffToken });
     assert.equal(staffImport.response.status, 403);
 

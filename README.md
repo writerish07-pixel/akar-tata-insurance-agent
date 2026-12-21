@@ -34,7 +34,7 @@ When Railway cannot open Insights, use the office PC connector. The admin create
 On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
 
 - **Admin dashboard:** due customers, reminder campaigns, and read-only booked status
-- **Settings:** Workshop, Connections, Uploads, and Office PC tabs
+- **Settings:** Workshop, Connections, Uploads, Mobile number, and Office PC tabs
 - **Users:** admin creates admin or CRM staff accounts, shows each account role, changes another account's role, resets passwords, and disables or deletes accounts. The last active admin cannot be disabled, demoted, or deleted.
 - **CRM dashboard:** booking confirmation, arrival, and inbox counts
 - **WhatsApp inbox:** customer replies, Confirm booking, and arrival
@@ -44,9 +44,11 @@ CRM staff can open the CRM dashboard and WhatsApp inbox. They cannot open admin 
 
 Due-service reminders use these Meta template names: `service_due_7_day` at 7 days, `service_due_3_days` at 3 days, `service_due_1_day` at 1 day, and `service_due_today` on the due date. Template variables are `{{1}}` customer name, `{{2}}` vehicle, `{{3}}` due date, and `{{4}}` booking link. If the customer books from that link, later due-service reminders for that service stop.
 
-When a customer books a slot, the app sends a booking confirmation WhatsApp and schedules a final reminder 2 hours before the selected time. Those two messages use the proposed templates `service_booking_confirmed` and `service_booking_2_hour` until Meta approves them. Staff still open the CRM dashboard or thread and click **Confirm booking**. The customer then gets the staff confirmation message. If Botspace or WhatsApp is not live, messages are recorded in the inbox in local mode.
+When a customer books a slot, the CRM inbox records that booking. The app sends a booking confirmation WhatsApp and schedules a final reminder 2 hours before the selected time. Those two messages use the proposed templates `service_booking_confirmed` and `service_booking_2_hour` until Meta approves them. Saved team WhatsApp numbers on **Settings → Mobile number** get a staff booking WhatsApp with a contact link the app creates. Staff still open the CRM dashboard or thread and click **Confirm booking**. The customer then gets the staff confirmation message. If Botspace or WhatsApp is not live, customer messages are recorded in the inbox in local mode. Staff WhatsApps are recorded in the staff alert log in local mode.
 
-Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not arrived**. The CRM dashboard shows booked, confirmed, and arrival status.
+On the booked date at 08:00 India time, those team numbers get a WhatsApp that the customer must arrive today, with the arrival link. Four hours after the booked time, they get a show-up WhatsApp unless arrival is already marked.
+
+Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not arrived**. The staff arrival link writes the same arrival values. The CRM dashboard shows booked, confirmed, contact, and arrival status. **Not arrived** keeps the old slot visible as a no-show and starts customer service follow-up again.
 
 WhatsApp runs in **local mode** until Botspace credentials are set on the server. Local mode records messages in the database so the CRM still works.
 

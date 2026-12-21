@@ -108,6 +108,8 @@ function showSettingsTab(tab) {
   document.querySelectorAll("[data-settings-panel]").forEach((panel) => {
     panel.classList.toggle("hidden", panel.dataset.settingsPanel !== tab);
   });
+  if (tab === "mobile") loadTeamNumbers();
+  if (tab === "office") loadUploadKeys();
 }
 
 function renderScreen() {
@@ -160,17 +162,32 @@ function arrivalButtons(customerId, arrival) {
     .join("");
 }
 
+function contactLabel(value) {
+  if (value === "contacted") return "Contacted";
+  if (value === "not_contacted") return "Not contacted";
+  return "";
+}
+
 function adminBookingCell(row) {
-  if (!row.booking) return escapeHtml(row.lastReminder);
-  const bookingLabel = row.booking.status === "confirmed" ? "Confirmed" : "Booked";
+  const booking = row.booking || row.noShow;
+  if (!booking) return escapeHtml(row.lastReminder);
+  const bookingLabel = booking.status === "confirmed" ? "Confirmed" : "Booked";
+  const noShow = Boolean(row.noShow) && !row.booking;
   return `<div class="booking-cell">
-    <span>${escapeHtml(bookingLabel)} ${escapeHtml(row.booking.date)} ${escapeHtml(row.booking.time)}</span>
-    <span class="tag ${escapeHtml(row.booking.status === "confirmed" ? "confirmed" : "booked")}">${escapeHtml(bookingLabel)}</span>
+    <span>${escapeHtml(bookingLabel)} ${escapeHtml(booking.date)} ${escapeHtml(booking.time)}</span>
+    <span class="tag ${escapeHtml(booking.status === "confirmed" ? "confirmed" : "booked")}">${escapeHtml(bookingLabel)}</span>
+    ${noShow ? `<span class="tag not_arrived">Not arrived</span>` : ""}
   </div>`;
 }
 
 function crmBookingActions(row) {
-  const booking = row.booking;
+  const booking = row.booking || row.noShow;
+  if (!row.booking) {
+    return `<div class="booking-cell">
+      <span class="muted">No-show kept for ${escapeHtml(booking.date)} ${escapeHtml(booking.time)}</span>
+      <button type="button" class="btn ghost small" data-open-inbox="${row.id}">Open chat</button>
+    </div>`;
+  }
   return `<div class="booking-cell">
     ${booking.status === "booked" ? `<button type="button" class="btn small" data-confirm-booking="${row.id}">Confirm booking</button>` : ""}
     <div class="arrival-row">${arrivalButtons(row.id, booking.arrival)}</div>
@@ -184,7 +201,7 @@ function visibleCrmBookings() {
   if (state.crmFilter === "waiting" || state.crmFilter === "arrived") {
     return rows.filter((row) => row.booking && row.booking.arrival === state.crmFilter);
   }
-  return rows.filter((row) => row.booking && row.booking.status === state.crmFilter);
+  return rows.filter((row) => (row.booking || row.noShow) && (row.booking || row.noShow).status === state.crmFilter);
 }
 
 async function loadDashboard() {
@@ -270,18 +287,22 @@ async function loadCrm() {
   const rows = visibleCrmBookings();
   document.getElementById("crm-booking-body").innerHTML = rows.length
     ? rows
-        .map(
-          (row) => `<tr>
+        .map((row) => {
+          const booking = row.booking || row.noShow;
+          const contact = contactLabel(booking.contactStatus);
+          return `<tr>
             <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
             <td>${escapeHtml(row.model)} · ${escapeHtml(row.registration || row.chassis)}</td>
-            <td>${escapeHtml(row.booking.date)} ${escapeHtml(row.booking.time)}</td>
+            <td>${escapeHtml(booking.date)} ${escapeHtml(booking.time)}</td>
             <td>
-              <span class="tag ${escapeHtml(row.booking.status === "confirmed" ? "confirmed" : "booked")}">${escapeHtml(row.booking.status === "confirmed" ? "Confirmed" : "Booked")}</span>
-              <span class="tag ${escapeHtml(row.booking.arrival)}">${escapeHtml(arrivalLabel(row.booking.arrival))}</span>
+              <span class="tag ${escapeHtml(booking.status === "confirmed" ? "confirmed" : "booked")}">${escapeHtml(booking.status === "confirmed" ? "Confirmed" : "Booked")}</span>
+              <span class="tag ${escapeHtml(booking.arrival)}">${escapeHtml(arrivalLabel(booking.arrival))}</span>
+              ${contact ? `<span class="tag ${escapeHtml(booking.contactStatus)}">${escapeHtml(contact)}</span>` : ""}
+              ${row.noShow && !row.booking ? `<span class="tag not_arrived">No-show</span>` : ""}
             </td>
             <td>${crmBookingActions(row)}</td>
-          </tr>`
-        )
+          </tr>`;
+        })
         .join("")
     : `<tr><td colspan="5" class="muted">No booked customers in this view.</td></tr>`;
 }
@@ -326,13 +347,20 @@ async function loadThread(id) {
   const data = await api(`/api/threads/${id}`);
   document.getElementById("thread-head").innerHTML = `<h3>${escapeHtml(data.customer.name)}</h3><p>${escapeHtml(data.customer.mobile || "No mobile")} · ${escapeHtml(data.customer.model)} · ${escapeHtml(data.customer.registration || data.customer.chassis)}</p>`;
   const bookingBar = document.getElementById("booking-bar");
-  if (data.customer.booking) {
-    const booking = data.customer.booking;
+  if (data.customer.booking || data.customer.noShow) {
+    const booking = data.customer.booking || data.customer.noShow;
     const bookingLabel = booking.status === "confirmed" ? "Confirmed" : "Booked";
+    const contact = contactLabel(booking.contactStatus);
     bookingBar.classList.remove("hidden");
-    bookingBar.innerHTML = `<p>${escapeHtml(bookingLabel)} for ${escapeHtml(booking.date)} at ${escapeHtml(booking.time)} · Arrival: ${escapeHtml(arrivalLabel(booking.arrival))}</p>
-      ${booking.status === "booked" ? `<button type="button" class="btn small" data-confirm-booking="${data.customer.id}">Confirm booking</button>` : ""}
-      ${arrivalButtons(data.customer.id, booking.arrival)}`;
+    bookingBar.innerHTML = `<p>${escapeHtml(bookingLabel)} for ${escapeHtml(booking.date)} at ${escapeHtml(booking.time)} · Arrival: ${escapeHtml(arrivalLabel(booking.arrival))}${
+      contact ? ` · ${escapeHtml(contact)}` : ""
+    }${data.customer.noShow && !data.customer.booking ? " · No-show" : ""}</p>
+      ${
+        data.customer.booking
+          ? `${booking.status === "booked" ? `<button type="button" class="btn small" data-confirm-booking="${data.customer.id}">Confirm booking</button>` : ""}
+      ${arrivalButtons(data.customer.id, booking.arrival)}`
+          : ""
+      }`;
   } else {
     bookingBar.classList.add("hidden");
     bookingBar.innerHTML = "";
@@ -406,7 +434,11 @@ async function markArrival(customerId, arrival) {
     headers: { "Content-Type": "application/json" },
     body: JSON.stringify({ arrival }),
   });
-  showToast(`Arrival marked ${arrivalLabel(arrival).toLowerCase()}.`);
+  showToast(
+    arrival === "not_arrived"
+      ? "Marked not arrived. Customer service follow-up started again."
+      : `Arrival marked ${arrivalLabel(arrival).toLowerCase()}.`
+  );
   await refreshCrmViews();
 }
 
@@ -515,6 +547,85 @@ document.getElementById("csv-file").addEventListener("change", async (event) => 
   showToast(`Imported ${result.imported} vehicles from ${result.source === "xlsx" ? "Excel" : "CSV"}.`);
   event.target.value = "";
   await loadDashboard();
+});
+
+function resetTeamNumberForm() {
+  const form = document.getElementById("team-number-form");
+  form.reset();
+  form.id.value = "";
+  document.getElementById("save-team-number").textContent = "Save number";
+  document.getElementById("cancel-team-number").classList.add("hidden");
+}
+
+async function loadTeamNumbers() {
+  const data = await api("/api/team-numbers");
+  const list = document.getElementById("team-number-list");
+  if (!data.numbers.length) {
+    list.innerHTML = "<li class=\"muted\">No team WhatsApp numbers yet.</li>";
+    return;
+  }
+  list.innerHTML = data.numbers
+    .map(
+      (row) => `<li>
+        <strong>${escapeHtml(row.name)}</strong>
+        <span>${escapeHtml(row.mobile)}</span>
+        <button type="button" class="btn ghost small" data-edit-team="${row.id}" data-name="${escapeHtml(row.name)}" data-mobile="${escapeHtml(row.mobile)}">Edit</button>
+        <button type="button" class="btn ghost small" data-remove-team="${row.id}">Remove</button>
+      </li>`
+    )
+    .join("");
+}
+
+document.getElementById("team-number-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  const form = event.target;
+  const payload = { name: form.name.value.trim(), mobile: form.mobile.value.trim() };
+  try {
+    if (form.id.value) {
+      await api(`/api/team-numbers/${form.id.value}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      showToast("Team number updated.");
+    } else {
+      await api("/api/team-numbers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      showToast("Team number saved.");
+    }
+    resetTeamNumberForm();
+    await loadTeamNumbers();
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
+document.getElementById("cancel-team-number").addEventListener("click", () => resetTeamNumberForm());
+
+document.getElementById("team-number-list").addEventListener("click", async (event) => {
+  const edit = event.target.closest("[data-edit-team]");
+  const remove = event.target.closest("[data-remove-team]");
+  if (edit) {
+    const form = document.getElementById("team-number-form");
+    form.id.value = edit.dataset.editTeam;
+    form.name.value = edit.dataset.name;
+    form.mobile.value = edit.dataset.mobile;
+    document.getElementById("save-team-number").textContent = "Save changes";
+    document.getElementById("cancel-team-number").classList.remove("hidden");
+    return;
+  }
+  if (!remove) return;
+  try {
+    await api(`/api/team-numbers/${remove.dataset.removeTeam}`, { method: "DELETE" });
+    showToast("Team number removed.");
+    resetTeamNumberForm();
+    await loadTeamNumbers();
+  } catch (error) {
+    showToast(error.message);
+  }
 });
 
 async function loadUploadKeys() {
