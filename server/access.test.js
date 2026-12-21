@@ -103,7 +103,8 @@ test("CRM staff cannot open admin settings and admin cannot use the CRM inbox", 
     const staffSample = await fetch(`${base}/api/import/sample.xlsx`, {
       headers: { Authorization: `Bearer ${staffToken}` },
     });
-    assert.equal(staffSample.status, 403);
+    assert.equal(staffSample.status, 200);
+    assert.match(String(staffSample.headers.get("content-disposition") || ""), /insights-sample\.xlsx/);
 
     const staffCampaign = await json(base, "/api/campaigns", {
       method: "POST",
@@ -124,6 +125,7 @@ test("CRM staff cannot open admin settings and admin cannot use the CRM inbox", 
     assert.equal(staffCrm.data.user.role, "user");
     assert.equal(staffCrm.data.settings, undefined);
     assert.ok(Array.isArray(staffCrm.data.bookings));
+    assert.ok(Array.isArray(staffCrm.data.customers));
 
     const staffThreads = await json(base, "/api/threads", { token: staffToken });
     assert.equal(staffThreads.response.status, 200);
@@ -281,6 +283,102 @@ test("admin can create roles, protect the last admin, and import the sample Exce
     assert.equal(csvUpload.status, 200);
     assert.equal(csvData.source, "csv");
     assert.equal(csvData.imported, 1);
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
+
+test("CRM staff can upload Excel and download the sample for the workshop list", async () => {
+  const dbDir = mkdtempSync(join(tmpdir(), "crm-upload-test-"));
+  const port = 19300 + Math.floor(Math.random() * 600);
+  const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
+    cwd: root,
+    env: {
+      ...process.env,
+      PORT: String(port),
+      DATABASE_PATH: join(dbDir, "test.sqlite"),
+      ADMIN_USER_ID: "desk-admin",
+      ADMIN_PASSWORD: "local-test-pass",
+      JWT_SECRET: "crm-upload-test-secret",
+    },
+    stdio: ["ignore", "pipe", "pipe"],
+  });
+
+  const base = `http://127.0.0.1:${port}`;
+  try {
+    await waitForHealth(base);
+
+    const adminLogin = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "desk-admin", password: "local-test-pass" },
+    });
+    const adminToken = adminLogin.data.token;
+
+    await json(base, "/api/users", {
+      method: "POST",
+      token: adminToken,
+      body: { userId: "crm-staff", password: "staff-pass", role: "user" },
+    });
+    const staffLogin = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "crm-staff", password: "staff-pass" },
+    });
+    const staffToken = staffLogin.data.token;
+
+    const sampleResponse = await fetch(`${base}/api/import/sample.xlsx`, {
+      headers: { Authorization: `Bearer ${staffToken}` },
+    });
+    assert.equal(sampleResponse.status, 200);
+    const sampleBuffer = Buffer.from(await sampleResponse.arrayBuffer());
+    const uploaded = await fetch(`${base}/api/import/file`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${staffToken}`,
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "X-Filename": "insights-sample.xlsx",
+      },
+      body: sampleBuffer,
+    });
+    const uploadedData = await uploaded.json();
+    assert.equal(uploaded.status, 200);
+    assert.equal(uploadedData.source, "xlsx");
+    assert.equal(uploadedData.imported, 3);
+
+    const staffCrm = await json(base, "/api/crm", { token: staffToken });
+    assert.equal(staffCrm.response.status, 200);
+    assert.equal(
+      staffCrm.data.customers.some((row) => row.chassis === "MAT6XLSXSAMPLE0001" && row.name === "Sample Customer One"),
+      true
+    );
+
+    const adminDashboard = await json(base, "/api/dashboard?filter=all", { token: adminToken });
+    assert.equal(
+      adminDashboard.data.customers.some((row) => row.chassis === "MAT6XLSXSAMPLE0001" && row.name === "Sample Customer One"),
+      true
+    );
+
+    const failed = await fetch(`${base}/api/import/file`, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${staffToken}`,
+        "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+        "X-Filename": "broken.xlsx",
+      },
+      body: "not-an-excel-file",
+    });
+    const failedData = await failed.json();
+    assert.equal(failed.status, 400);
+    assert.match(String(failedData.error || ""), /Excel file could not be read|headers were not recognised|needs a header row/i);
+
+    const staffSettings = await json(base, "/api/settings", {
+      method: "PATCH",
+      token: staffToken,
+      body: { dealership: "Should not save" },
+    });
+    assert.equal(staffSettings.response.status, 403);
+
+    const staffSampleLoad = await json(base, "/api/import/sample", { method: "POST", token: staffToken });
+    assert.equal(staffSampleLoad.response.status, 403);
   } finally {
     child.kill("SIGTERM");
   }
