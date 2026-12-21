@@ -19,7 +19,7 @@ Set these on the server, then start or restart:
 - `ADMIN_USER_ID`
 - `ADMIN_PASSWORD`
 
-The server creates that admin if no admin exists yet. After that, the admin signs in and creates CRM staff from **Users**. Staff sign in to the CRM dashboard. See [`.env.example`](.env.example). Do not commit secrets.
+The server creates that admin if no admin exists yet. After that, the admin signs in and creates more admins or CRM staff from **Users**, including a Role choice. Extra admins land on the admin dashboard. Staff sign in to the CRM dashboard. See [`.env.example`](.env.example). Do not commit secrets.
 
 Sign in with user id and password.
 
@@ -35,7 +35,7 @@ On first start for the admin, the server loads the sample Insights CSV into a lo
 
 - **Admin dashboard:** due customers, reminder campaigns, and read-only booked status
 - **Settings:** Workshop, Connections, Uploads, and Office PC tabs
-- **Users:** admin creates staff user ids and passwords, resets passwords, and disables staff accounts
+- **Users:** admin creates admin or CRM staff accounts, shows each account role, changes another account's role, resets passwords, and disables or deletes accounts. The last active admin cannot be disabled, demoted, or deleted.
 - **CRM dashboard:** booking confirmation, arrival, and inbox counts
 - **WhatsApp inbox:** customer replies, Confirm booking, and arrival
 - **Customer:** `/book/<token>` slot booking from the WhatsApp Booking button
@@ -84,4 +84,4 @@ Older Service Marketing reports can still be uploaded:
 
 Useful columns: chassis, customer, mobile, model, warranty end, last service, extended warranty, next service, registration.
 
-CSV and `.xlsx` uploads use the same columns. Sample file: [`sample/insights-service-export.csv`](sample/insights-service-export.csv) (fictional customers).
+CSV and `.xlsx` uploads use the same columns. Sample CSV: [`sample/insights-service-export.csv`](sample/insights-service-export.csv) (fictional customers). On **Settings → Uploads**, **Download sample Excel** saves `insights-sample.xlsx` with those importer columns and a few fake example rows. Upload that file through **Upload CSV or Excel**. **Load sample data** is still available.

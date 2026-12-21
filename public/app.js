@@ -468,6 +468,36 @@ document.getElementById("load-sample").addEventListener("click", async () => {
   await loadDashboard();
 });
 
+document.getElementById("download-sample").addEventListener("click", async () => {
+  try {
+    const response = await fetch("/api/import/sample.xlsx", {
+      credentials: "same-origin",
+      headers: authHeaders(),
+    });
+    if (response.status === 401) {
+      sessionStorage.removeItem("sd_token");
+      location.href = "/login.html";
+      return;
+    }
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({}));
+      throw new Error(data.error || "Could not download the sample Excel file");
+    }
+    const blob = await response.blob();
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement("a");
+    link.href = url;
+    link.download = "insights-sample.xlsx";
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    showToast("Sample Excel downloaded.");
+  } catch (error) {
+    showToast(error.message);
+  }
+});
+
 document.getElementById("csv-file").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (!file) return;
@@ -543,26 +573,39 @@ document.getElementById("upload-key-list").addEventListener("click", async (even
   await loadUploadKeys();
 });
 
+function lastActiveAdminId(users) {
+  const admins = users.filter((user) => user.role === "admin" && user.active);
+  return admins.length === 1 ? admins[0].id : null;
+}
+
 async function loadUsers() {
   const data = await api("/api/users");
+  const lockedId = lastActiveAdminId(data.users);
   document.getElementById("users-body").innerHTML = data.users
-    .map(
-      (user) => `<tr>
+    .map((user) => {
+      const locked = user.id === lockedId;
+      return `<tr>
         <td>${escapeHtml(user.userId)}</td>
-        <td>${escapeHtml(user.role === "user" ? "CRM staff" : user.role)}</td>
-        <td>${user.active ? "Active" : "Disabled"}</td>
         <td>
+          <select data-role-user="${user.id}" ${locked ? "disabled" : ""} aria-label="Role for ${escapeHtml(user.userId)}">
+            <option value="admin" ${user.role === "admin" ? "selected" : ""}>Admin</option>
+            <option value="user" ${user.role !== "admin" ? "selected" : ""}>CRM staff</option>
+          </select>
+        </td>
+        <td>${user.active ? "Active" : "Disabled"}</td>
+        <td class="user-actions">
           <button type="button" class="btn ghost small" data-reset-user="${user.id}">Reset password</button>
           ${
-            user.role === "admin"
+            locked
               ? ""
               : `<button type="button" class="btn ghost small" data-toggle-user="${user.id}" data-active="${user.active ? "0" : "1"}">${
                   user.active ? "Disable" : "Enable"
-                }</button>`
+                }</button>
+                <button type="button" class="btn ghost small" data-delete-user="${user.id}">Delete</button>`
           }
         </td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join("");
 }
 
@@ -572,7 +615,11 @@ document.getElementById("create-user-form").addEventListener("submit", async (ev
   await api("/api/users", {
     method: "POST",
     headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ userId: form.userId.value.trim(), password: form.password.value }),
+    body: JSON.stringify({
+      userId: form.userId.value.trim(),
+      password: form.password.value,
+      role: form.role.value,
+    }),
   });
   form.reset();
   showToast("User created.");
@@ -582,6 +629,7 @@ document.getElementById("create-user-form").addEventListener("submit", async (ev
 document.getElementById("users-body").addEventListener("click", async (event) => {
   const reset = event.target.closest("[data-reset-user]");
   const toggle = event.target.closest("[data-toggle-user]");
+  const remove = event.target.closest("[data-delete-user]");
   if (reset) {
     const password = window.prompt("New password (at least 6 characters)");
     if (!password) return;
@@ -601,6 +649,28 @@ document.getElementById("users-body").addEventListener("click", async (event) =>
     showToast("User updated.");
     await loadUsers();
   }
+  if (remove) {
+    if (!window.confirm("Delete this account?")) return;
+    await api(`/api/users/${remove.dataset.deleteUser}`, { method: "DELETE" });
+    showToast("User deleted.");
+    await loadUsers();
+  }
+});
+
+document.getElementById("users-body").addEventListener("change", async (event) => {
+  const select = event.target.closest("[data-role-user]");
+  if (!select) return;
+  try {
+    await api(`/api/users/${select.dataset.roleUser}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ role: select.value }),
+    });
+    showToast("Role updated.");
+  } catch (error) {
+    showToast(error.message);
+  }
+  await loadUsers();
 });
 
 document.getElementById("logout").addEventListener("click", async () => {

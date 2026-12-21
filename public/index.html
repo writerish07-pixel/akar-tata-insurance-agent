@@ -174,9 +174,10 @@
             <div class="panel-head">
               <h3 id="uploads-heading">Uploads</h3>
             </div>
-            <p class="hint">Upload a CSV or Excel file with the same customer columns, or load the sample file.</p>
+            <p class="hint">Upload a CSV or Excel file with the same customer columns, download the sample Excel, or load the sample file.</p>
             <div class="settings-actions">
               <button type="button" class="btn ghost small" id="load-sample">Load sample data</button>
+              <button type="button" class="btn ghost small" id="download-sample">Download sample Excel</button>
               <label class="file-btn">Upload CSV or Excel <input id="csv-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
             </div>
           </section>
@@ -339,7 +340,7 @@
             <div>
               <p class="eyebrow">Admin</p>
               <h2 id="users-title">User accounts</h2>
-              <p class="lede">Create a staff user id and password. Staff sign in to the CRM dashboard for inbox, booking confirmation, arrival, and replies.</p>
+              <p class="lede">Create an admin or CRM staff account. Admins land on the admin dashboard with Users and Settings. CRM staff sign in to the CRM dashboard for inbox, booking confirmation, arrival, and replies.</p>
             </div>
           </header>
           <div class="admin-grid">
@@ -368,11 +369,17 @@
               <form class="settings" id="create-user-form">
                 <label>User id <input name="userId" required /></label>
                 <label>Password <input name="password" type="password" minlength="6" required /></label>
+                <label>Role
+                  <select name="role" required>
+                    <option value="user">CRM staff</option>
+                    <option value="admin">Admin</option>
+                  </select>
+                </label>
               </form>
               <div class="settings-actions">
                 <button type="submit" form="create-user-form" class="btn small">Create user</button>
               </div>
-              <p class="hint">Admin accounts are created from server environment variables. Staff users are created here and cannot open Settings.</p>
+              <p class="hint">The first admin still comes from server environment variables. Extra admins and CRM staff are created here. CRM staff cannot open Users or Settings. The last active admin cannot be disabled, demoted, or deleted.</p>
             </section>
           </div>
         </section>

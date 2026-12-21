@@ -17,7 +17,7 @@ import {
 } from "./auth.js";
 import { addDaysIso, diffDays, todayIso, vehiclesFromCsv } from "./csv.js";
 import { assignOrphanRows, db, getUserSettings, nowIso, setUserSetting } from "./db.js";
-import { looksLikeXlsx, vehiclesFromXlsx } from "./excel.js";
+import { looksLikeXlsx, sampleXlsxBuffer, vehiclesFromXlsx } from "./excel.js";
 import {
   fetchInsightsVehicles,
   insightsStatus,
@@ -46,6 +46,7 @@ const MIME = {
   ".svg": "image/svg+xml",
   ".json": "application/json; charset=utf-8",
   ".csv": "text/csv; charset=utf-8",
+  ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
 };
 
 function send(res, status, body, headers = {}) {
@@ -410,6 +411,22 @@ function listUsers() {
   return db.prepare("SELECT * FROM users ORDER BY role DESC, user_id").all().map(publicUser);
 }
 
+const ACCOUNT_ROLES = new Set(["admin", "user"]);
+
+function parseAccountRole(value, fallback = "user") {
+  if (value == null || value === "") return fallback;
+  const role = String(value).trim().toLowerCase();
+  return ACCOUNT_ROLES.has(role) ? role : null;
+}
+
+function activeAdminCount() {
+  return db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1").get().n;
+}
+
+function isLastActiveAdmin(target) {
+  return Boolean(target && target.role === "admin" && target.active && activeAdminCount() <= 1);
+}
+
 function serveStatic(req, res, url) {
   let path = url.pathname;
   if (path === "/") path = "/index.html";
@@ -594,8 +611,13 @@ async function handleApi(req, res, url) {
     const body = parseJson(await readBody(req));
     const userId = String(body.userId || "").trim();
     const password = String(body.password || "");
+    const role = parseAccountRole(body.role, "user");
     if (!userId || password.length < 6) {
       send(res, 400, { error: "User id and a password of at least 6 characters are required" });
+      return;
+    }
+    if (!role) {
+      send(res, 400, { error: "Role must be admin or CRM staff" });
       return;
     }
     if (findUserByLogin(userId)) {
@@ -603,8 +625,8 @@ async function handleApi(req, res, url) {
       return;
     }
     db.prepare(
-      "INSERT INTO users (user_id, password_hash, role, active, created_at) VALUES (?, ?, 'user', 1, ?)"
-    ).run(userId, hashPassword(password), nowIso());
+      "INSERT INTO users (user_id, password_hash, role, active, created_at) VALUES (?, ?, ?, 1, ?)"
+    ).run(userId, hashPassword(password), role, nowIso());
     const created = findUserByLogin(userId);
     seedUserIfEmpty(created);
     send(res, 200, { user: publicUser(created) });
@@ -627,17 +649,43 @@ async function handleApi(req, res, url) {
       }
       db.prepare("UPDATE users SET password_hash = ? WHERE id = ?").run(hashPassword(body.password), target.id);
     }
+    if (body.role != null && body.role !== "") {
+      const nextRole = parseAccountRole(body.role, null);
+      if (!nextRole) {
+        send(res, 400, { error: "Role must be admin or CRM staff" });
+        return;
+      }
+      if (nextRole !== target.role && isLastActiveAdmin(target) && nextRole !== "admin") {
+        send(res, 400, { error: "The last admin cannot be demoted" });
+        return;
+      }
+      db.prepare("UPDATE users SET role = ? WHERE id = ?").run(nextRole, target.id);
+      if (nextRole === "admin") seedUserIfEmpty(findUserById(target.id));
+    }
     if (body.active != null) {
-      if (target.role === "admin" && !body.active) {
-        const activeAdmins = db.prepare("SELECT COUNT(*) AS n FROM users WHERE role = 'admin' AND active = 1").get().n;
-        if (activeAdmins <= 1) {
-          send(res, 400, { error: "The last admin cannot be disabled" });
-          return;
-        }
+      if (!body.active && isLastActiveAdmin(findUserById(target.id))) {
+        send(res, 400, { error: "The last admin cannot be disabled" });
+        return;
       }
       db.prepare("UPDATE users SET active = ? WHERE id = ?").run(body.active ? 1 : 0, target.id);
     }
     send(res, 200, { user: publicUser(findUserById(target.id)) });
+    return;
+  }
+
+  if (userMatch && req.method === "DELETE") {
+    if (!requireAdmin(user, res)) return;
+    const target = findUserById(userMatch[1]);
+    if (!target) {
+      send(res, 404, { error: "User not found" });
+      return;
+    }
+    if (isLastActiveAdmin(target)) {
+      send(res, 400, { error: "The last admin cannot be deleted" });
+      return;
+    }
+    db.prepare("DELETE FROM users WHERE id = ?").run(target.id);
+    send(res, 200, { ok: true });
     return;
   }
 
@@ -673,6 +721,15 @@ async function handleApi(req, res, url) {
     const { vehicles, skipped } = vehiclesFromCsv(csv);
     upsertVehicles(user.id, vehicles, "sample");
     send(res, 200, { imported: vehicles.length, skipped, source: "sample" });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/import/sample.xlsx") {
+    if (!requireAdmin(user, res)) return;
+    send(res, 200, sampleXlsxBuffer(), {
+      "Content-Type": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+      "Content-Disposition": 'attachment; filename="insights-sample.xlsx"',
+    });
     return;
   }
 
