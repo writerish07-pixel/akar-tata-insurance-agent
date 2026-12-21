@@ -42,13 +42,15 @@ On first start for the admin, the server loads the sample Insights CSV into a lo
 
 CRM staff can open the CRM dashboard and WhatsApp inbox. They cannot open admin Settings, Users, uploads, campaigns, or connections. Access details: [`CRM-ACCESS.md`](CRM-ACCESS.md).
 
-When a customer books a slot, the CRM inbox records that booking. Staff open the CRM dashboard or thread and click **Confirm booking**. The customer then gets a confirmation message. If Botspace or WhatsApp is not live, that message is recorded in the inbox in local mode.
+Due-service reminders use these Meta template names: `service_due_7_day` at 7 days, `service_due_3_days` at 3 days, `service_due_1_day` at 1 day, and `service_due_today` on the due date. Template variables are `{{1}}` customer name, `{{2}}` vehicle, `{{3}}` due date, and `{{4}}` booking link. If the customer books from that link, later due-service reminders for that service stop.
+
+When a customer books a slot, the app sends a booking confirmation WhatsApp and schedules a final reminder 2 hours before the selected time. Those two messages use the proposed templates `service_booking_confirmed` and `service_booking_2_hour` until Meta approves them. Staff still open the CRM dashboard or thread and click **Confirm booking**. The customer then gets the staff confirmation message. If Botspace or WhatsApp is not live, messages are recorded in the inbox in local mode.
 
 Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not arrived**. The CRM dashboard shows booked, confirmed, and arrival status.
 
 WhatsApp runs in **local mode** until Botspace credentials are set on the server. Local mode records messages in the database so the CRM still works.
 
-Set `BOTSPACE_API_KEY` and `BOTSPACE_CHANNEL_ID` to send through Botspace. `BOTSPACE_TEMPLATE_ID` is optional. If it is set, reminder sends use that template and put the booking URL in variable `{{1}}`. CRM replies include the booking link in the message text. Point the Botspace callback URL at `/webhooks/whatsapp`.
+Set `BOTSPACE_API_KEY` and `BOTSPACE_CHANNEL_ID` to send through Botspace. Reminder, confirmation, and 2-hour sends use the exact Meta template name for that step. CRM replies include the booking link in the message text. Point the Botspace callback URL at `/webhooks/whatsapp`.
 
 If Botspace is not configured, Meta Cloud API can still be used with `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`.
 
