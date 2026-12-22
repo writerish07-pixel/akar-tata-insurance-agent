@@ -15,7 +15,7 @@ import {
   sessionCookie,
   signJwt,
 } from "./auth.js";
-import { addDaysIso, diffDays, todayIso, vehiclesFromCsv } from "./csv.js";
+import { addDaysIso, diffDays, parseDate, toIso, todayIso, vehiclesFromCsv } from "./csv.js";
 import { assignOrphanRows, db, getUserSettings, nowIso, setUserSetting } from "./db.js";
 import { looksLikeXlsx, sampleXlsxBuffer, vehiclesFromXlsx } from "./excel.js";
 import {
@@ -1352,6 +1352,63 @@ async function handleApi(req, res, url) {
     const { vehicles, skipped, source } = await importUpload(user, req);
     upsertVehicles(dataOwnerId(user), vehicles, source);
     send(res, 200, { imported: vehicles.length, skipped, source });
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/customers") {
+    const body = parseJson(await readBody(req));
+    const name = String(body.name || "").trim();
+    const mobile = String(body.mobile || "").replace(/\D/g, "");
+    const model = String(body.model || body.vehicle || "").trim();
+    const registration = String(body.registration || "").trim().toUpperCase();
+    const chassis = String(body.chassis || registration || "").trim().toUpperCase();
+    const dueRaw = String(body.nextService || body.dueDate || "").trim();
+    const dueDate = parseDate(dueRaw);
+    const lastServiceRaw = String(body.lastService || "").trim();
+    const lastService = lastServiceRaw ? parseDate(lastServiceRaw) : null;
+    if (!name) {
+      send(res, 400, { error: "Customer name is required" });
+      return;
+    }
+    if (mobile.length < 10) {
+      send(res, 400, { error: "A 10-digit mobile number is required for reminders" });
+      return;
+    }
+    if (!model) {
+      send(res, 400, { error: "Vehicle model is required" });
+      return;
+    }
+    if (!chassis) {
+      send(res, 400, { error: "Chassis or registration is required" });
+      return;
+    }
+    if (!dueDate) {
+      send(res, 400, { error: "A valid service due date is required" });
+      return;
+    }
+    if (lastServiceRaw && !lastService) {
+      send(res, 400, { error: "Last service date is not valid" });
+      return;
+    }
+    upsertVehicles(
+      dataOwnerId(user),
+      [
+        {
+          chassis,
+          registration,
+          name,
+          mobile: mobile.length === 12 && mobile.startsWith("91") ? mobile.slice(2) : mobile.slice(-10),
+          model,
+          lastService: lastService ? toIso(lastService) : "",
+          nextService: toIso(dueDate),
+        },
+      ],
+      "manual"
+    );
+    const customer = db
+      .prepare("SELECT * FROM customers WHERE owner_id = ? AND chassis = ?")
+      .get(dataOwnerId(user), chassis);
+    send(res, 200, { ok: true, customer: decorateCustomer(customer) });
     return;
   }
 

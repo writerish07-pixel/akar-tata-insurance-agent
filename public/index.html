@@ -156,6 +156,21 @@
               <button type="button" class="btn ghost small" id="download-sample">Download sample Excel</button>
               <label class="file-btn">Upload CSV or Excel <input id="csv-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
             </div>
+            <form class="settings lead-form" id="admin-lead-form">
+              <h3>Add one customer</h3>
+              <p class="hint span-2">Create a single lead by hand when Insights or Excel is not available. Reminders need name, mobile, vehicle, and due date.</p>
+              <label>Name <input name="name" required maxlength="80" /></label>
+              <label>Mobile <input name="mobile" inputmode="numeric" required maxlength="13" /></label>
+              <label>Vehicle model <input name="model" required maxlength="40" /></label>
+              <label>Registration <input name="registration" maxlength="20" /></label>
+              <label>Chassis <input name="chassis" maxlength="40" /></label>
+              <label>Service due date <input name="dueDate" type="date" required /></label>
+              <label>Last service date <input name="lastService" type="date" /></label>
+            </form>
+            <div class="settings-actions">
+              <button type="submit" form="admin-lead-form" class="btn small">Save customer</button>
+            </div>
+            <p class="page-status hidden" id="admin-lead-status" role="status"></p>
           </section>
 
           <section class="panel settings-panel hidden" id="team-numbers-panel" data-settings-panel="mobile" aria-labelledby="team-numbers-heading">
@@ -262,12 +277,26 @@
             <div class="panel-head">
               <h3 id="crm-uploads-heading">Customer list</h3>
             </div>
-            <p class="hint">Upload an Excel file with the same customer columns as admin Uploads, or download the sample Excel.</p>
+            <p class="hint">Upload an Excel file with the same customer columns as admin Uploads, or download the sample Excel. You can also add one customer by hand.</p>
             <div class="settings-actions">
               <button type="button" class="btn ghost small" id="crm-download-sample">Download sample</button>
               <label class="file-btn">Upload Excel <input id="crm-excel-file" type="file" accept=".csv,text/csv,.xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" /></label>
             </div>
+            <form class="settings lead-form" id="crm-lead-form">
+              <h3>Add one customer</h3>
+              <label>Name <input name="name" required maxlength="80" /></label>
+              <label>Mobile <input name="mobile" inputmode="numeric" required maxlength="13" /></label>
+              <label>Vehicle model <input name="model" required maxlength="40" /></label>
+              <label>Registration <input name="registration" maxlength="20" /></label>
+              <label>Chassis <input name="chassis" maxlength="40" /></label>
+              <label>Service due date <input name="dueDate" type="date" required /></label>
+              <label>Last service date <input name="lastService" type="date" /></label>
+            </form>
+            <div class="settings-actions">
+              <button type="submit" form="crm-lead-form" class="btn small">Save customer</button>
+            </div>
             <p class="page-status hidden" id="crm-upload-status" role="status"></p>
+            <p class="page-status hidden" id="crm-lead-status" role="status"></p>
             <div class="table-wrap">
               <table>
                 <thead>

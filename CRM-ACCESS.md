@@ -23,6 +23,7 @@ CRM staff can open only these screens after sign-in:
    - **Upload Excel** using the same customer columns as the admin CSV or Excel upload
    - **Download sample**, the same sample Excel the admin Uploads tab already downloads
    - Workshop customer list for this dealership. A successful upload shows the imported customers here. A failed upload shows the error on the page
+   - **Add one customer** by hand: name, mobile, vehicle, registration or chassis, service due date, and optional last service date
    - Booking board for customers who already chose a slot
    - **Confirm booking** on a Booked slot. Confirming marks the slot **Confirmed**. It records or sends `booking_confirmed` only if this booking has not already received that customer confirmation
    - Arrival buttons: **Waiting**, **Arrived**, **Not arrived**
@@ -72,7 +73,7 @@ Admin can open:
 4. **Settings** (`#settings`) with related tabs:
    - **Workshop** — dealership name, WhatsApp display name, reminder window, service interval, public booking URL
    - **Connections** — Insights status, Tata Insights JWT, Next Service Date from/to, Sync customers, WhatsApp mode
-   - **Uploads** — CSV or Excel upload, download sample Excel, load sample data
+   - **Uploads** — CSV or Excel upload, download sample Excel, load sample data, and add one customer by hand
    - **Mobile number** — add, edit, and remove team WhatsApp numbers that receive staff booking alerts. Saving a number does not create a desk login.
    - **Office PC** — create, copy, list, and revoke upload keys
 5. **Users** (`#users`)
