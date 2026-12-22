@@ -111,7 +111,7 @@ const threads = [
     messages: [
       {
         dir: "out",
-        text: "Namaste Anita, your Tata Nexon (MH12AB1001) is due for service around 10 Jan 2027. Book a slot at Akar Tata workshop, Pune.",
+        text: "Namaste Anita, your Tata Nexon (MH12AB1001) is due for service around 10 Jan 2027. Book a slot at Akar Tata workshop, Jaipur, Rajasthan.",
         booking: true,
         time: "09:14",
       },
@@ -151,7 +151,7 @@ const threads = [
         time: "17 Dec",
       },
       { dir: "in", text: "Booked Mon 11:00, thank you", time: "17 Dec" },
-      { dir: "out", text: "Confirmed. See you Monday at 11:00 at Akar Tata, Pune.", time: "17 Dec" },
+      { dir: "out", text: "Confirmed. See you Monday at 11:00 at Akar Tata, Jaipur, Rajasthan.", time: "17 Dec" },
     ],
   },
   {

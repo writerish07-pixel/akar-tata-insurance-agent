@@ -9,10 +9,10 @@ export const BOOKING_CONFIRMATION_TEMPLATE = "booking_confirmed";
 export const BOOKING_TWO_HOUR_TEMPLATE = "service_booking_2_hour";
 
 export const BOOKING_CONFIRMATION_BODY =
-  "Hello {{1}}, your {{2}} service is booked for {{3}} at {{4}}. We will see you at the workshop. Akar Tata, Pune";
+  "Hello {{1}}, your {{2}} service is booked for {{3}} at {{4}}. We will see you at the workshop. Akar Tata, Jaipur, Rajasthan";
 
 export const BOOKING_TWO_HOUR_BODY =
-  "Hello {{1}}, your {{2}} service is today at {{3}}. Please arrive a few minutes early. Akar Tata, Pune";
+  "Hello {{1}}, your {{2}} service is today at {{3}}. Please arrive a few minutes early. Akar Tata, Jaipur, Rajasthan";
 
 export function dueTemplateName(daysUntilDue) {
   if (daysUntilDue == null) return "";

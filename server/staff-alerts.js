@@ -6,15 +6,15 @@ import { sendWhatsApp } from "./whatsapp.js";
 export const STAFF_TEMPLATES = {
   booking: {
     name: "staff_booking_alert",
-    body: "Hello team, a customer booked a service slot. Customer {{1}}, mobile {{2}}, vehicle {{3}}, date {{4}}, time {{5}}. Open this link to confirm whether you have contacted the customer: {{6}}. Akar Tata, Pune",
+    body: "Hello team, a customer booked a service slot. Customer {{1}}, mobile {{2}}, vehicle {{3}}, date {{4}}, time {{5}}. Open this link to confirm whether you have contacted the customer: {{6}}. Akar Tata, Jaipur, Rajasthan",
   },
   today: {
     name: "staff_booking_today",
-    body: "Hello team, {{1}} must arrive today at {{2}} for {{3}} service. Contact the customer and confirm arrival here: {{4}}. Akar Tata, Pune",
+    body: "Hello team, {{1}} must arrive today at {{2}} for {{3}} service. Contact the customer and confirm arrival here: {{4}}. Akar Tata, Jaipur, Rajasthan",
   },
   showup: {
     name: "staff_booking_showup",
-    body: "Hello team, the booked time for {{1}} at {{2}} has passed. Open this link to confirm whether the customer showed up: {{3}}. Akar Tata, Pune",
+    body: "Hello team, the booked time for {{1}} at {{2}} has passed. Open this link to confirm whether the customer showed up: {{3}}. Akar Tata, Jaipur, Rajasthan",
   },
 };
 

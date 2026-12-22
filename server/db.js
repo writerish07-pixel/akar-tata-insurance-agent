@@ -226,7 +226,7 @@ if (!/UNIQUE\s*\(\s*owner_id\s*,\s*chassis\s*\)/i.test(tableSql("customers"))) {
 }
 
 const defaults = {
-  dealership: "Akar Tata, Pune",
+  dealership: "Akar Tata, Jaipur, Rajasthan",
   whatsappName: "Akar Tata Service",
   reminderWindowDays: "30",
   serviceIntervalDays: "180",
@@ -235,6 +235,16 @@ const defaults = {
 
 const insertSetting = db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)");
 Object.entries(defaults).forEach(([key, value]) => insertSetting.run(key, value));
+
+const previousDealership = "Akar Tata, Pune";
+db.prepare("UPDATE settings SET value = ? WHERE key = 'dealership' AND value = ?").run(
+  defaults.dealership,
+  previousDealership
+);
+db.prepare("UPDATE user_settings SET value = ? WHERE key = 'dealership' AND value = ?").run(
+  defaults.dealership,
+  previousDealership
+);
 
 export function getSetting(key) {
   const row = db.prepare("SELECT value FROM settings WHERE key = ?").get(key);
