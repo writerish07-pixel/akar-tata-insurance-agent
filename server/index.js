@@ -844,6 +844,8 @@ function crmPayload(user) {
     },
     bookings,
     customers,
+    dueCustomers: listDue(ownerId, "all"),
+    campaigns: db.prepare("SELECT * FROM campaigns WHERE owner_id = ? ORDER BY id DESC").all(ownerId),
     whatsapp: whatsappStatus(),
   };
 }
@@ -918,8 +920,8 @@ function requireAdmin(user, res) {
 }
 
 function requireStaff(user, res) {
-  if (user.role !== "admin") return true;
-  send(res, 403, { error: "CRM staff access is required" });
+  if (user) return true;
+  send(res, 403, { error: "CRM access is required" });
   return false;
 }
 
@@ -1417,27 +1419,27 @@ async function handleApi(req, res, url) {
   }
 
   if (req.method === "POST" && pathname === "/api/campaigns") {
-    if (!requireAdmin(user, res)) return;
     const body = parseJson(await readBody(req));
     const name = String(body.name || "Service reminders").trim();
     const audience = ["due", "overdue", "all"].includes(body.audience) ? body.audience : "due";
     const result = db
       .prepare("INSERT INTO campaigns (owner_id, name, audience, status, sent_count, created_at) VALUES (?, ?, ?, 'draft', 0, ?)")
-      .run(user.id, name, audience, nowIso());
+      .run(dataOwnerId(user), name, audience, nowIso());
     send(res, 200, { id: Number(result.lastInsertRowid) });
     return;
   }
 
   const sendCampaign = pathname.match(/^\/api\/campaigns\/(\d+)\/send$/);
   if (req.method === "POST" && sendCampaign) {
-    if (!requireAdmin(user, res)) return;
-    const campaign = db.prepare("SELECT * FROM campaigns WHERE id = ? AND owner_id = ?").get(Number(sendCampaign[1]), user.id);
+    const campaign = db
+      .prepare("SELECT * FROM campaigns WHERE id = ? AND owner_id = ?")
+      .get(Number(sendCampaign[1]), dataOwnerId(user));
     if (!campaign) {
       send(res, 404, { error: "Campaign not found" });
       return;
     }
     const audience = campaign.audience === "all" ? "all" : campaign.audience;
-    const customers = listDue(user.id, audience === "all" ? "all" : audience)
+    const customers = listDue(dataOwnerId(user), audience === "all" ? "all" : audience)
       .map((row) => ownedCustomer(user, row.id))
       .filter((row) => row && row.mobile);
     let sent = 0;
@@ -1535,7 +1537,6 @@ async function handleApi(req, res, url) {
 
   const remindOne = pathname.match(/^\/api\/customers\/(\d+)\/remind$/);
   if (req.method === "POST" && remindOne) {
-    if (!requireAdmin(user, res)) return;
     const customer = ownedCustomer(user, remindOne[1]);
     if (!customer) {
       send(res, 404, { error: "Customer not found" });

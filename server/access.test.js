@@ -38,7 +38,7 @@ async function json(base, path, { method = "GET", token, body } = {}) {
   return { response, data };
 }
 
-test("CRM staff cannot open admin settings and admin cannot use the CRM inbox", async () => {
+test("CRM staff cannot open admin settings and admin can use the CRM screens", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "access-test-"));
   const port = 19100 + Math.floor(Math.random() * 800);
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
@@ -109,9 +109,9 @@ test("CRM staff cannot open admin settings and admin cannot use the CRM inbox", 
     const staffCampaign = await json(base, "/api/campaigns", {
       method: "POST",
       token: staffToken,
-      body: { name: "Should not create", audience: "due" },
+      body: { name: "Staff campaign", audience: "due" },
     });
-    assert.equal(staffCampaign.response.status, 403);
+    assert.equal(staffCampaign.response.status, 200);
 
     const staffCreate = await json(base, "/api/users", {
       method: "POST",
@@ -131,10 +131,11 @@ test("CRM staff cannot open admin settings and admin cannot use the CRM inbox", 
     assert.equal(staffThreads.response.status, 200);
 
     const adminCrm = await json(base, "/api/crm", { token: adminToken });
-    assert.equal(adminCrm.response.status, 403);
+    assert.equal(adminCrm.response.status, 200);
+    assert.ok(Array.isArray(adminCrm.data.dueCustomers));
 
     const adminThreads = await json(base, "/api/threads", { token: adminToken });
-    assert.equal(adminThreads.response.status, 403);
+    assert.equal(adminThreads.response.status, 200);
 
     const adminDashboard = await json(base, "/api/dashboard", { token: adminToken });
     assert.equal(adminDashboard.response.status, 200);

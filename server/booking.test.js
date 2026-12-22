@@ -135,12 +135,6 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     assert.equal(thread.data.customer.booking.status, "booked");
     assert.ok(thread.data.customer.booking.followUpReminderAt);
 
-    const adminConfirm = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
-      method: "POST",
-      token: adminToken,
-    });
-    assert.equal(adminConfirm.response.status, 403);
-
     const confirmed = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",
       token: staffToken,

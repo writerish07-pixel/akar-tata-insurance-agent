@@ -19,6 +19,8 @@
         </div>
         <nav class="nav hidden" id="admin-nav" aria-label="Admin screens">
           <a href="#admin" data-screen="admin" class="nav-link active">Dashboard</a>
+          <a href="#crm" data-screen="crm" class="nav-link">CRM dashboard</a>
+          <a href="#inbox" data-screen="inbox" class="nav-link">WhatsApp inbox</a>
           <a href="#customer" data-screen="customer" class="nav-link">Customer message</a>
           <a href="#settings" data-screen="settings" class="nav-link">Settings</a>
           <a href="#users" data-screen="users" class="nav-link">Users</a>
@@ -47,13 +49,13 @@
           <header class="page-head">
             <div>
               <p class="eyebrow" id="admin-eyebrow">Admin</p>
-              <h2 id="admin-title">Due customers and campaigns</h2>
+              <h2 id="admin-title">Workshop analytics</h2>
               <p class="lede" id="admin-lede">
-                Send due-service reminders and run campaigns from this list. Booked slots, contact, confirmation, the 2-hour reminder, arrival, staff alerts, and team numbers stay read-only here. Confirm booking and arrival stay on the CRM screens. Team numbers are saved in Settings. Connections, uploads, and workshop setup also live in Settings.
+                Counts for due service, bookings, confirmations, reminders, and staff alerts. Send reminders, manage bookings, and work customer chats on the CRM screens.
               </p>
             </div>
             <div class="head-actions">
-              <button type="button" class="btn secondary" data-goto="customer">Preview customer message</button>
+              <button type="button" class="btn secondary" data-goto="crm">Open CRM</button>
             </div>
           </header>
 
@@ -73,94 +75,6 @@
             <article class="stat"><p>Team numbers</p><strong id="stat-team-numbers">0</strong><span>Saved mobiles</span></article>
           </div>
 
-          <div class="admin-grid">
-            <section class="panel" aria-labelledby="due-heading">
-              <div class="panel-head">
-                <h3 id="due-heading">Due customers</h3>
-                <div class="chips" role="tablist" aria-label="Due filters">
-                  <button type="button" class="chip active" data-due="all">All</button>
-                  <button type="button" class="chip" data-due="due">Due soon</button>
-                  <button type="button" class="chip" data-due="overdue">Overdue</button>
-                  <button type="button" class="chip" data-due="booked">Booked</button>
-                  <button type="button" class="chip" data-due="confirmed">Confirmed</button>
-                </div>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Customer</th>
-                      <th>Vehicle</th>
-                      <th>Due</th>
-                      <th>Follow-up</th>
-                      <th>Booking</th>
-                      <th>Arrival</th>
-                      <th></th>
-                    </tr>
-                  </thead>
-                  <tbody id="due-body"></tbody>
-                </table>
-              </div>
-            </section>
-
-            <section class="panel" aria-labelledby="campaign-heading">
-              <div class="panel-head">
-                <h3 id="campaign-heading">Reminder campaigns</h3>
-                <button type="button" class="btn ghost small" id="new-campaign">New campaign</button>
-              </div>
-              <ul class="campaigns" id="campaign-list"></ul>
-            </section>
-          </div>
-
-          <div class="admin-grid followup-grid">
-            <section class="panel" aria-labelledby="booking-followup-heading">
-              <div class="panel-head">
-                <h3 id="booking-followup-heading">Booking follow-up</h3>
-                <p class="hint">Read-only. CRM staff confirm the slot, mark contact, and mark arrival.</p>
-              </div>
-              <div class="table-wrap">
-                <table>
-                  <thead>
-                    <tr>
-                      <th>Customer</th>
-                      <th>Slot</th>
-                      <th>Status</th>
-                      <th>Contact</th>
-                      <th>Confirmation</th>
-                      <th>2-hour reminder</th>
-                      <th>Arrival</th>
-                    </tr>
-                  </thead>
-                  <tbody id="booking-followup-body"></tbody>
-                </table>
-              </div>
-            </section>
-
-            <section class="panel" aria-labelledby="reminder-sends-heading">
-              <div class="panel-head">
-                <h3 id="reminder-sends-heading">Reminder sends</h3>
-              </div>
-              <ul class="campaigns" id="reminder-send-list"></ul>
-            </section>
-          </div>
-
-          <div class="admin-grid followup-grid">
-            <section class="panel" aria-labelledby="staff-alerts-heading">
-              <div class="panel-head">
-                <h3 id="staff-alerts-heading">Staff alerts</h3>
-                <p class="hint">Read-only. Saved team numbers receive these WhatsApps.</p>
-              </div>
-              <ul class="campaigns" id="staff-alert-list"></ul>
-            </section>
-
-            <section class="panel" aria-labelledby="team-numbers-dash-heading">
-              <div class="panel-head">
-                <h3 id="team-numbers-dash-heading">Team numbers</h3>
-                <p class="hint">Read-only. Add or edit numbers on Settings → Mobile number.</p>
-              </div>
-              <ul class="campaigns" id="dashboard-team-number-list"></ul>
-            </section>
-          </div>
         </section>
 
         <section id="screen-settings" class="screen" aria-labelledby="settings-title">
@@ -306,6 +220,43 @@
             <article class="stat"><p>Waiting</p><strong id="crm-stat-waiting">0</strong><span>Arrival</span></article>
             <article class="stat"><p>Arrived</p><strong id="crm-stat-arrived">0</strong><span id="crm-stat-not-arrived">0 not arrived</span></article>
           </div>
+
+          <section class="panel" aria-labelledby="crm-due-heading">
+            <div class="panel-head">
+              <h3 id="crm-due-heading">Due customers</h3>
+              <div class="chips" role="tablist" aria-label="Due filters">
+                <button type="button" class="chip active" data-due="all">All</button>
+                <button type="button" class="chip" data-due="due">Due soon</button>
+                <button type="button" class="chip" data-due="overdue">Overdue</button>
+                <button type="button" class="chip" data-due="booked">Booked</button>
+                <button type="button" class="chip" data-due="confirmed">Confirmed</button>
+              </div>
+            </div>
+            <p class="hint">Send a due-service reminder from this list. Confirm booking and arrival stay on the booked customers board.</p>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Customer</th>
+                    <th>Vehicle</th>
+                    <th>Due</th>
+                    <th>Follow-up</th>
+                    <th>Last</th>
+                    <th></th>
+                  </tr>
+                </thead>
+                <tbody id="due-body"></tbody>
+              </table>
+            </div>
+          </section>
+
+          <section class="panel" aria-labelledby="campaign-heading">
+            <div class="panel-head">
+              <h3 id="campaign-heading">Reminder campaigns</h3>
+              <button type="button" class="btn ghost small" id="new-campaign">New campaign</button>
+            </div>
+            <ul class="campaigns" id="campaign-list"></ul>
+          </section>
 
           <section class="panel" aria-labelledby="crm-uploads-heading">
             <div class="panel-head">
