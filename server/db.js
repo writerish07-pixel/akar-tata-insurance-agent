@@ -133,6 +133,18 @@ db.exec(`
     created_at TEXT NOT NULL
   );
 
+  CREATE TABLE IF NOT EXISTS botspace_templates (
+    name TEXT NOT NULL,
+    language TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL,
+    category TEXT NOT NULL DEFAULT '',
+    body TEXT NOT NULL DEFAULT '',
+    buttons TEXT NOT NULL DEFAULT '',
+    provider_id TEXT NOT NULL DEFAULT '',
+    synced_at TEXT NOT NULL,
+    PRIMARY KEY (name, language)
+  );
+
   CREATE TABLE IF NOT EXISTS due_reminder_sends (
     customer_id INTEGER NOT NULL,
     due_date TEXT NOT NULL,

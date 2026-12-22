@@ -419,6 +419,34 @@
               <div class="wa-compose"><span>Message</span></div>
             </div>
           </div>
+
+          <section class="panel template-panel">
+            <div class="panel-head">
+              <div>
+                <h3>Approved Botspace templates</h3>
+                <p class="muted" id="template-sync-status">Sync approved WhatsApp templates from Botspace.</p>
+              </div>
+              <button type="button" class="btn" id="sync-templates">Sync templates</button>
+            </div>
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th>Name</th>
+                    <th>Language</th>
+                    <th>Category</th>
+                    <th>Buttons</th>
+                    <th>Body</th>
+                  </tr>
+                </thead>
+                <tbody id="approved-template-body">
+                  <tr><td colspan="5" class="muted">No approved templates synced yet.</td></tr>
+                </tbody>
+              </table>
+            </div>
+            <h3>Templates this app sends</h3>
+            <ul class="expected-templates" id="expected-templates"></ul>
+          </section>
         </section>
 
         <section id="screen-users" class="screen" aria-labelledby="users-title">

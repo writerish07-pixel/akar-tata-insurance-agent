@@ -1,4 +1,6 @@
-const BOTSPACE_BASE_URL = (process.env.BOTSPACE_BASE_URL || "https://public-api.bot.space").replace(/\/$/, "");
+function botspaceBaseUrl() {
+  return String(process.env.BOTSPACE_BASE_URL || "https://public-api.bot.space").replace(/\/$/, "");
+}
 
 function botspaceConfigured() {
   return Boolean(process.env.BOTSPACE_API_KEY && process.env.BOTSPACE_CHANNEL_ID);
@@ -81,7 +83,8 @@ function botspaceReason(data, fallback) {
 function botspaceUrl(path) {
   const channelId = encodeURIComponent(process.env.BOTSPACE_CHANNEL_ID);
   const apiKey = encodeURIComponent(process.env.BOTSPACE_API_KEY);
-  return `${BOTSPACE_BASE_URL}/v1/${channelId}${path}?apiKey=${apiKey}`;
+  const joiner = path.includes("?") ? "&" : "?";
+  return `${botspaceBaseUrl()}/v1/${channelId}${path}${joiner}apiKey=${apiKey}`;
 }
 
 async function botspaceRequest(path, { method = "GET", payload } = {}) {
@@ -236,6 +239,114 @@ export async function sendWhatsApp({
   } catch (error) {
     return { ok: false, mode: "live", status: "failed", waId: "", error: error.message };
   }
+}
+
+function templateRows(payload) {
+  if (Array.isArray(payload)) return payload;
+  if (!payload || typeof payload !== "object") return [];
+  if (Array.isArray(payload.data)) return payload.data;
+  if (payload.data && typeof payload.data === "object") {
+    if (Array.isArray(payload.data.data)) return payload.data.data;
+    if (Array.isArray(payload.data.templates)) return payload.data.templates;
+  }
+  if (Array.isArray(payload.templates)) return payload.templates;
+  return [];
+}
+
+function templateTotal(payload, fallback) {
+  if (!payload || typeof payload !== "object") return fallback;
+  const total = payload.total ?? payload.data?.total ?? payload.data?.count;
+  const number = Number(total);
+  return Number.isFinite(number) ? number : fallback;
+}
+
+function templateBody(row) {
+  const desc = row.templateDesc && typeof row.templateDesc === "object" ? row.templateDesc : {};
+  return String(desc.body || row.body || row.preview?.body || "").trim();
+}
+
+function templateButtons(row) {
+  const desc = row.templateDesc && typeof row.templateDesc === "object" ? row.templateDesc : {};
+  const buttons = Array.isArray(desc.buttons) ? desc.buttons : Array.isArray(row.buttons) ? row.buttons : [];
+  return buttons
+    .map((button) => String(button?.label || button?.text || button?.type || "").trim())
+    .filter(Boolean)
+    .join(", ");
+}
+
+function normalizeTemplate(row) {
+  if (!row || typeof row !== "object") return null;
+  const name = String(row.templateName || row.name || row.templateId || "").trim();
+  if (!name) return null;
+  const status = String(row.status || row.templateStatus || "APPROVED").trim().toUpperCase() || "APPROVED";
+  return {
+    id: String(row._id || row.id || ""),
+    name,
+    language: String(row.templateLanguage || row.language || "").trim(),
+    status,
+    category: String(row.category || "").trim(),
+    body: templateBody(row),
+    buttons: templateButtons(row),
+  };
+}
+
+async function botspaceGet(path) {
+  const channelId = encodeURIComponent(process.env.BOTSPACE_CHANNEL_ID);
+  const apiKey = encodeURIComponent(process.env.BOTSPACE_API_KEY);
+  const response = await fetch(`${botspaceBaseUrl()}/v1/${channelId}/${path}${path.includes("?") ? "&" : "?"}apiKey=${apiKey}`);
+  const data = await response.json().catch(() => ({}));
+  if (!response.ok) {
+    const reason =
+      (data && (data.message || data.error || (data.data && data.data.message))) || `HTTP ${response.status}`;
+    throw new Error(String(reason));
+  }
+  return data;
+}
+
+export async function listBotspaceApprovedTemplates() {
+  if (!botspaceConfigured()) {
+    throw new Error("Botspace WhatsApp credentials are not configured on the server.");
+  }
+  const approved = [];
+  const seen = new Set();
+  const limit = 100;
+  let received = 0;
+  for (let page = 1; page <= 50; page += 1) {
+    const payload = await botspaceGet(`template/q?status=APPROVED&limit=${limit}&page=${page}`);
+    const rawRows = templateRows(payload);
+    const rows = rawRows.map(normalizeTemplate).filter(Boolean);
+    const before = approved.length;
+    received += rawRows.length;
+    for (const row of rows) {
+      if (row.status && row.status !== "APPROVED") continue;
+      const key = `${row.name}::${row.language}`;
+      if (seen.has(key)) continue;
+      seen.add(key);
+      if (!row.body && row.id) {
+        try {
+          const detail = await botspaceGet(`template/${encodeURIComponent(row.id)}`);
+          const filled = normalizeTemplate(detail?.data && typeof detail.data === "object" ? detail.data : detail);
+          if (filled) {
+            row.body = filled.body || row.body;
+            row.buttons = filled.buttons || row.buttons;
+            row.category = filled.category || row.category;
+            row.language = filled.language || row.language;
+          }
+        } catch {
+          // List row is enough to show the approved name.
+        }
+      }
+      approved.push(row);
+    }
+    const totalValue = payload?.total ?? payload?.data?.total ?? payload?.data?.count;
+    const hasTotal = Number.isFinite(Number(totalValue));
+    const total = hasTotal ? Number(totalValue) : received;
+    if (!rawRows.length || approved.length === before || (hasTotal && received >= total) || (!hasTotal && rawRows.length < limit)) {
+      break;
+    }
+  }
+  approved.sort((a, b) => a.name.localeCompare(b.name) || a.language.localeCompare(b.language));
+  return approved;
 }
 
 export function verifyWebhook(query) {

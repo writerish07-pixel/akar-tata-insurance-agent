@@ -845,6 +845,22 @@ th {
   gap: 0.5rem;
 }
 
+.template-panel {
+  margin-top: 1.25rem;
+}
+
+.template-panel h3 + .table-wrap,
+.template-panel .table-wrap + h3 {
+  margin-top: 1rem;
+}
+
+.expected-templates {
+  margin: 0.6rem 0 0;
+  padding-left: 1.1rem;
+  display: grid;
+  gap: 0.35rem;
+}
+
 .customer-layout {
   display: grid;
   grid-template-columns: 1fr 340px;

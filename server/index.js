@@ -16,7 +16,7 @@ import {
   signJwt,
 } from "./auth.js";
 import { addDaysIso, diffDays, parseDate, toIso, todayIso, vehiclesFromCsv } from "./csv.js";
-import { assignOrphanRows, db, getUserSettings, nowIso, setUserSetting } from "./db.js";
+import { assignOrphanRows, db, getSetting, getUserSettings, nowIso, setSetting, setUserSetting } from "./db.js";
 import { looksLikeXlsx, sampleXlsxBuffer, vehiclesFromXlsx } from "./excel.js";
 import {
   fetchInsightsVehicles,
@@ -67,12 +67,24 @@ import {
   twoHourTemplateVariables,
   vehicleLabel,
 } from "./templates.js";
-import { parseDeliveryUpdates, parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
+import { listBotspaceApprovedTemplates, parseDeliveryUpdates, parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const publicDir = join(root, "public");
 const samplePath = join(root, "sample/insights-service-export.csv");
 const port = Number(process.env.PORT || 3000);
+
+const APP_TEMPLATE_NAMES = [
+  "service_due_7_day",
+  "service_due_3_days",
+  "service_due_1_day",
+  "service_due_today",
+  "booking_confirmed",
+  "service_booking_2_hour",
+  "staff_booking_alert",
+  "staff_booking_today",
+  "staff_booking_showup",
+];
 
 const MIME = {
   ".html": "text/html; charset=utf-8",
@@ -913,6 +925,52 @@ function serveStatic(req, res, url) {
   send(res, 200, body, { "Content-Type": MIME[extname(file)] || "application/octet-stream" });
 }
 
+function listStoredTemplates() {
+  return db
+    .prepare(
+      `SELECT name, language, status, category, body, buttons, provider_id AS id, synced_at AS syncedAt
+       FROM botspace_templates
+       ORDER BY name, language`
+    )
+    .all();
+}
+
+function templateSyncPayload() {
+  const templates = listStoredTemplates();
+  const approvedNames = new Set(templates.map((row) => row.name));
+  return {
+    templates,
+    expected: APP_TEMPLATE_NAMES.map((name) => ({
+      name,
+      approved: approvedNames.has(name),
+    })),
+    syncedAt: getSetting("botspaceTemplateSyncAt"),
+    error: getSetting("botspaceTemplateSyncError"),
+    whatsapp: whatsappStatus(),
+  };
+}
+
+async function syncBotspaceTemplates() {
+  try {
+    const templates = await listBotspaceApprovedTemplates();
+    const syncedAt = nowIso();
+    db.exec("DELETE FROM botspace_templates");
+    const insert = db.prepare(
+      `INSERT INTO botspace_templates (name, language, status, category, body, buttons, provider_id, synced_at)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?)`
+    );
+    for (const row of templates) {
+      insert.run(row.name, row.language || "", row.status, row.category || "", row.body || "", row.buttons || "", row.id || "", syncedAt);
+    }
+    setSetting("botspaceTemplateSyncAt", syncedAt);
+    setSetting("botspaceTemplateSyncError", "");
+    return { ok: true, ...templateSyncPayload() };
+  } catch (error) {
+    setSetting("botspaceTemplateSyncError", error.message);
+    return { ok: false, error: error.message, ...templateSyncPayload() };
+  }
+}
+
 function requireAdmin(user, res) {
   if (user.role === "admin") return true;
   send(res, 403, { error: "Admin access is required" });
@@ -1165,6 +1223,19 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && pathname === "/api/dashboard") {
     if (!requireAdmin(user, res)) return;
     send(res, 200, dashboardPayload(user, url.searchParams.get("filter") || "all"));
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/templates") {
+    if (!requireAdmin(user, res)) return;
+    send(res, 200, templateSyncPayload());
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/templates/sync") {
+    if (!requireAdmin(user, res)) return;
+    const result = await syncBotspaceTemplates();
+    send(res, result.ok ? 200 : 502, result);
     return;
   }
 

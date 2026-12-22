@@ -8,7 +8,7 @@
   "scripts": {
     "start": "node --experimental-sqlite server/index.js",
     "dev": "node --experimental-sqlite --watch server/index.js",
-    "test": "node --experimental-sqlite --test server/insights.test.js server/connector.test.js server/booking.test.js server/access.test.js server/excel.test.js server/templates.test.js server/followup.test.js server/dashboard.test.js server/staff-alerts.test.js server/confirmation.test.js server/remind.test.js server/lead.test.js && node --test connector/connector.test.js",
+    "test": "node --experimental-sqlite --test server/insights.test.js server/connector.test.js server/booking.test.js server/access.test.js server/excel.test.js server/templates.test.js server/templates-sync.test.js server/followup.test.js server/dashboard.test.js server/staff-alerts.test.js server/confirmation.test.js server/remind.test.js server/lead.test.js && node --test connector/connector.test.js",
     "connector": "node connector/server.js"
   }
 }

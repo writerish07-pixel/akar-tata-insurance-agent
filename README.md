@@ -52,7 +52,7 @@ Staff mark arrival on the booked customer: **Waiting**, **Arrived**, or **Not ar
 
 WhatsApp runs in **local mode** until Botspace credentials are set on the server. Local mode records messages in the database so the CRM still works.
 
-Set `BOTSPACE_API_KEY` and `BOTSPACE_CHANNEL_ID` to send through Botspace. Reminder, confirmation, and 2-hour sends use the exact Meta template name for that step. CRM replies include the booking link in the message text. Point the Botspace callback URL at `/webhooks/whatsapp`.
+Set `BOTSPACE_API_KEY` and `BOTSPACE_CHANNEL_ID` to send through Botspace. Reminder, confirmation, and 2-hour sends use the exact Meta template name for that step. CRM replies include the booking link in the message text. Point the Botspace callback URL at `/webhooks/whatsapp`. **Customer message → Sync templates** reads the approved list from Botspace `GET /v1/{channelId}/template/q` with the same API key.
 
 If Botspace is not configured, Meta Cloud API can still be used with `WHATSAPP_TOKEN` and `WHATSAPP_PHONE_NUMBER_ID`.
 

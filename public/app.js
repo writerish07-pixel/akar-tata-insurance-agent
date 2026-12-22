@@ -126,7 +126,10 @@ function renderScreen() {
   });
   if (screen === "inbox") loadThreads();
   if (screen === "crm") loadCrm();
-  if (screen === "customer") loadPreview();
+  if (screen === "customer") {
+    loadPreview();
+    loadApprovedTemplates();
+  }
   if (screen === "users") loadUsers();
   if (screen === "settings") {
     if (isAdmin() && !state.dashboard) loadDashboard().then(() => showSettingsTab(state.settingsTab));
@@ -535,6 +538,50 @@ async function loadThread(id) {
     )
     .join("");
   renderThreads();
+}
+
+function renderApprovedTemplates(data) {
+  const status = document.getElementById("template-sync-status");
+  const body = document.getElementById("approved-template-body");
+  const expected = document.getElementById("expected-templates");
+  if (!status || !body || !expected) return;
+  const templates = data.templates || [];
+  if (data.error) {
+    status.textContent = data.error;
+  } else if (data.syncedAt) {
+    status.textContent = `${templates.length} approved template${templates.length === 1 ? "" : "s"} synced from Botspace.`;
+  } else if (data.whatsapp && data.whatsapp.provider === "botspace") {
+    status.textContent = "Botspace credentials are configured. Sync to load approved templates.";
+  } else {
+    status.textContent = "Botspace WhatsApp credentials are not configured on the server.";
+  }
+  body.innerHTML = templates.length
+    ? templates
+        .map(
+          (row) => `<tr>
+            <td><strong>${escapeHtml(row.name)}</strong></td>
+            <td>${escapeHtml(row.language || "—")}</td>
+            <td>${escapeHtml(row.category || "—")}</td>
+            <td>${escapeHtml(row.buttons || "—")}</td>
+            <td>${escapeHtml(row.body || "—")}</td>
+          </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="5" class="muted">No approved templates synced yet.</td></tr>`;
+  expected.innerHTML = (data.expected || [])
+    .map((row) => {
+      const stateLabel = data.syncedAt ? (row.approved ? "Approved in Botspace" : "Not in the approved list") : "Not synced yet";
+      return `<li><strong>${escapeHtml(row.name)}</strong> · ${escapeHtml(stateLabel)}</li>`;
+    })
+    .join("");
+}
+
+async function loadApprovedTemplates({ sync = false } = {}) {
+  const data = sync
+    ? await api("/api/templates/sync", { method: "POST" })
+    : await api("/api/templates");
+  renderApprovedTemplates(data);
+  return data;
 }
 
 async function loadPreview() {
@@ -1129,6 +1176,20 @@ document.getElementById("composer").addEventListener("submit", async (event) => 
   showToast(state.whatsappMode === "local" ? "Reply recorded in local WhatsApp mode." : "Reply sent.");
   await loadThread(state.activeThreadId);
   await loadThreads();
+});
+
+document.getElementById("sync-templates").addEventListener("click", async () => {
+  try {
+    const data = await loadApprovedTemplates({ sync: true });
+    showToast(`${(data.templates || []).length} approved Botspace templates synced.`);
+  } catch (error) {
+    showToast(error.message);
+    try {
+      renderApprovedTemplates(await api("/api/templates"));
+    } catch {
+      // The sync error toast is already visible.
+    }
+  }
 });
 
 document.getElementById("booking-btn").addEventListener("click", () => {
