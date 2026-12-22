@@ -60,12 +60,14 @@ import {
   dueTemplateVariables,
   fillTemplate,
   firstName,
+  manualDueTemplateName,
   reminderClock,
+  reminderSkipMessage,
   twoHourReminderAt,
   twoHourTemplateVariables,
   vehicleLabel,
 } from "./templates.js";
-import { parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
+import { parseDeliveryUpdates, parseInbound, sendWhatsApp, verifyWebhook, whatsappStatus } from "./whatsapp.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const publicDir = join(root, "public");
@@ -188,6 +190,16 @@ function lastMessage(customerId) {
   return db.prepare("SELECT * FROM messages WHERE customer_id = ? ORDER BY id DESC LIMIT 1").get(customerId);
 }
 
+function lastSuccessfulOutbound(customerId) {
+  return db
+    .prepare(
+      `SELECT * FROM messages
+       WHERE customer_id = ? AND direction = 'out' AND status NOT IN ('failed', 'skipped')
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(customerId);
+}
+
 function lastTemplateMessage(customerId, templateName) {
   return db
     .prepare("SELECT * FROM messages WHERE customer_id = ? AND template_name = ? ORDER BY id DESC LIMIT 1")
@@ -233,7 +245,7 @@ function followUpFields(customer, dueDate, booking, noShow) {
     customerFollowUp: booking ? "stopped" : followUpRestarted ? "restarted" : "on",
     followUpStopped: Boolean(booking),
     followUpRestarted,
-    nextDueTemplate: booking ? "" : dueTemplateName(daysUntilDue),
+    nextDueTemplate: booking ? "" : manualDueTemplateName(daysUntilDue) || dueTemplateName(daysUntilDue),
     lastDueTemplate: lastDue ? lastDue.template_name : "",
     lastDueSentAt: lastDue ? lastDue.sent_at : "",
     bookingConfirmation: slot
@@ -278,7 +290,8 @@ function decorateCustomer(customer) {
   const delta = dueDate ? diffDays(today, dueDate) : null;
   const booking = bookingFor(customer.id);
   const noShow = booking ? null : noShowBookingFor(customer.id);
-  const last = lastMessage(customer.id);
+  const latest = lastMessage(customer.id);
+  const last = latest && latest.status === "failed" ? lastSuccessfulOutbound(customer.id) : latest;
   let status = "later";
   if (booking && booking.status === "confirmed") status = "confirmed";
   else if (booking) status = "booked";
@@ -438,41 +451,46 @@ function markDueReminderSent(customerId, dueDate, templateName) {
   ).run(customerId, dueDate, templateName, nowIso());
 }
 
-function reminderPlan(customer) {
+function reminderPlan(customer, { manual = false } = {}) {
   const decorated = decorateCustomer(customer);
   const booking = bookingFor(customer.id);
   if (booking) {
     return { skip: true, reason: "booked", templateName: "", dueDate: decorated.dueDate, daysUntilDue: null };
   }
+  if (!customer.mobile) {
+    return { skip: true, reason: "no-mobile", templateName: "", dueDate: decorated.dueDate, daysUntilDue: null };
+  }
   const dueDate = decorated.dueDate;
   const daysUntilDue = dueDate ? diffDays(todayIso(), dueDate) : null;
-  const templateName = dueTemplateName(daysUntilDue);
+  const templateName = manual ? manualDueTemplateName(daysUntilDue) : dueTemplateName(daysUntilDue);
   if (!templateName) {
     return { skip: true, reason: "no-matching-step", templateName: "", dueDate, daysUntilDue };
   }
   return { skip: false, reason: "", templateName, dueDate, daysUntilDue };
 }
 
-async function sendReminder(customer, campaignId = null, { once = false } = {}) {
-  const plan = reminderPlan(customer);
+async function sendReminder(customer, campaignId = null, { once = false, manual = false } = {}) {
+  const plan = reminderPlan(customer, { manual });
   if (plan.skip) {
     return {
-      ok: true,
+      ok: false,
       skipped: true,
       reason: plan.reason,
       templateName: "",
       status: "skipped",
       mode: whatsappStatus().mode,
+      error: reminderSkipMessage(plan.reason, plan.daysUntilDue),
     };
   }
   if (once && dueReminderAlreadySent(customer.id, plan.dueDate, plan.templateName)) {
     return {
-      ok: true,
+      ok: false,
       skipped: true,
       reason: "already-sent",
       templateName: plan.templateName,
       status: "skipped",
       mode: whatsappStatus().mode,
+      error: reminderSkipMessage("already-sent", plan.daysUntilDue),
     };
   }
   const token = ensureToken(customer.id);
@@ -1423,16 +1441,18 @@ async function handleApi(req, res, url) {
       .map((row) => ownedCustomer(user, row.id))
       .filter((row) => row && row.mobile);
     let sent = 0;
+    let failed = 0;
     for (const customer of customers) {
       const result = await sendReminder(customer, campaign.id, { once: true });
       if (result.ok && !result.skipped) sent += 1;
+      else if (!result.ok && !result.skipped) failed += 1;
     }
     db.prepare("UPDATE campaigns SET status = 'sent', sent_count = ?, sent_at = ? WHERE id = ?").run(
       sent,
       nowIso(),
       campaign.id
     );
-    send(res, 200, { sent, mode: whatsappStatus().mode });
+    send(res, 200, { sent, failed, mode: whatsappStatus().mode });
     return;
   }
 
@@ -1521,7 +1541,7 @@ async function handleApi(req, res, url) {
       send(res, 404, { error: "Customer not found" });
       return;
     }
-    const result = await sendReminder(customer);
+    const result = await sendReminder(customer, null, { manual: true });
     send(res, 200, {
       result,
       templateName: result.templateName || "",
@@ -1650,7 +1670,7 @@ async function handleApi(req, res, url) {
       return;
     }
     const token = ensureToken(customer.id);
-    const plan = reminderPlan(customer);
+    const plan = reminderPlan(customer, { manual: true });
     send(res, 200, {
       customer: decorateCustomer(customer),
       body: reminderText(customer, token),
@@ -1658,6 +1678,7 @@ async function handleApi(req, res, url) {
       token,
       templateName: plan.templateName,
       reminderSkipReason: plan.reason,
+      reminderSkipMessage: plan.skip ? reminderSkipMessage(plan.reason, plan.daysUntilDue) : "",
       whatsappName: getUserSettings(user.id).whatsappName,
     });
     return;
@@ -1688,6 +1709,19 @@ const server = createServer(async (req, res) => {
 
     if (url.pathname === "/webhooks/whatsapp" && req.method === "POST") {
       const payload = parseJson(await readBody(req));
+      parseDeliveryUpdates(payload).forEach((update) => {
+        db.prepare("UPDATE messages SET status = ? WHERE wa_id = ? AND wa_id != ''").run(
+          update.status === "failed" ? "failed" : update.status,
+          update.waId
+        );
+        if (update.status === "failed") {
+          db.prepare(
+            `DELETE FROM due_reminder_sends
+             WHERE customer_id IN (SELECT customer_id FROM messages WHERE wa_id = ?)
+               AND template_name IN (SELECT template_name FROM messages WHERE wa_id = ? AND template_name IS NOT NULL)`
+          ).run(update.waId, update.waId);
+        }
+      });
       parseInbound(payload).forEach((message) => {
         const customer = findCustomerByMobile(message.mobile);
         if (!customer) return;

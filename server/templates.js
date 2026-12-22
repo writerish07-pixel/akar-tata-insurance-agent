@@ -19,6 +19,23 @@ export function dueTemplateName(daysUntilDue) {
   return DUE_TEMPLATE_BY_DAYS[daysUntilDue] || "";
 }
 
+export function manualDueTemplateName(daysUntilDue) {
+  if (daysUntilDue == null) return "";
+  if (daysUntilDue < 0) return "service_due_today";
+  return dueTemplateName(daysUntilDue);
+}
+
+export function reminderSkipMessage(reason, daysUntilDue) {
+  if (reason === "booked") return "Follow-up stopped after booking. No reminder was sent.";
+  if (reason === "already-sent") return "This due template was already sent for this service date.";
+  if (reason === "no-mobile") return "This customer has no mobile number.";
+  if (reason === "no-matching-step") {
+    if (daysUntilDue == null) return "No reminder was sent. This customer has no due date.";
+    return `No reminder was sent. Due-service templates go out 7 days, 3 days, 1 day, and on the due date. This customer is ${daysUntilDue} day${daysUntilDue === 1 ? "" : "s"} from due.`;
+  }
+  return "No reminder was sent.";
+}
+
 export function firstName(name) {
   return String(name || "there").trim().split(/\s+/)[0] || "there";
 }

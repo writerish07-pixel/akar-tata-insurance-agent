@@ -7,6 +7,8 @@ import {
   BOOKING_TWO_HOUR_TEMPLATE,
   dueTemplateName,
   dueTemplateVariables,
+  manualDueTemplateName,
+  reminderSkipMessage,
   twoHourReminderAt,
 } from "./templates.js";
 
@@ -17,6 +19,10 @@ test("due reminder steps use the exact Meta template names", () => {
   assert.equal(dueTemplateName(0), "service_due_today");
   assert.equal(dueTemplateName(2), "");
   assert.equal(dueTemplateName(8), "");
+  assert.equal(dueTemplateName(-1), "");
+  assert.equal(manualDueTemplateName(-4), "service_due_today");
+  assert.equal(manualDueTemplateName(0), "service_due_today");
+  assert.match(reminderSkipMessage("no-matching-step", 6), /No reminder was sent/);
 });
 
 test("due template variables keep name, vehicle, due date, then booking link", () => {
