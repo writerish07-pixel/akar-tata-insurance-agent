@@ -334,9 +334,11 @@ function decorateCustomer(customer) {
 function staffAlertSends(ownerId) {
   return db
     .prepare(
-      `SELECT a.id, a.booking_id, a.customer_id, a.mobile, a.kind, a.template_name, a.status, a.created_at, c.name
+      `SELECT a.id, a.booking_id, a.customer_id, a.mobile, a.kind, a.template_name, a.status, a.error, a.created_at,
+              c.name, t.name AS team_name
        FROM staff_alert_log a
        JOIN customers c ON c.id = a.customer_id
+       LEFT JOIN team_numbers t ON t.id = a.team_number_id
        WHERE c.owner_id = ?
        ORDER BY a.id DESC
        LIMIT 24`
@@ -347,10 +349,12 @@ function staffAlertSends(ownerId) {
       bookingId: row.booking_id,
       customerId: row.customer_id,
       name: row.name,
+      teamName: row.team_name || "",
       mobile: row.mobile,
       kind: row.kind,
       templateName: row.template_name,
       status: row.status,
+      error: row.error || "",
       createdAt: row.created_at,
     }));
 }
@@ -790,21 +794,30 @@ function bookingStats(rows) {
 }
 
 function dashboardPayload(user, filter) {
-  const due = listDue(user.id, filter === "all" ? "all" : filter);
-  const allDue = listDue(user.id, "all");
-  const bookings = listDue(user.id, "booked");
-  const campaigns = db.prepare("SELECT * FROM campaigns WHERE owner_id = ? ORDER BY id DESC").all(user.id);
-  const unread = threadSummaries(user.id).reduce((sum, thread) => sum + thread.unread, 0);
-  const alerts = staffAlertSends(user.id);
-  const teamNumbers = listTeamNumbers(user.id);
+  const ownerId = dataOwnerId(user);
+  const due = listDue(ownerId, filter === "all" ? "all" : filter);
+  const allDue = listDue(ownerId, "all");
+  const bookings = listDue(ownerId, "booked");
+  const campaigns = db.prepare("SELECT * FROM campaigns WHERE owner_id = ? ORDER BY id DESC").all(ownerId);
+  const unread = threadSummaries(ownerId).reduce((sum, thread) => sum + thread.unread, 0);
+  const alerts = staffAlertSends(ownerId);
+  const teamNumbers = listTeamNumbers();
   const staffAlertsSent = db
     .prepare(
       `SELECT COUNT(*) AS n
        FROM staff_alert_log a
        JOIN customers c ON c.id = a.customer_id
-       WHERE c.owner_id = ?`
+       WHERE c.owner_id = ? AND a.status IN ('sent', 'recorded')`
     )
-    .get(user.id).n;
+    .get(ownerId).n;
+  const staffAlertsFailed = db
+    .prepare(
+      `SELECT COUNT(*) AS n
+       FROM staff_alert_log a
+       JOIN customers c ON c.id = a.customer_id
+       WHERE c.owner_id = ? AND a.status = 'failed'`
+    )
+    .get(ownerId).n;
   return {
     user: publicUser(user),
     stats: {
@@ -821,17 +834,18 @@ function dashboardPayload(user, filter) {
         .length,
       noShows: allDue.filter((row) => row.noShow).length,
       staffAlertsSent,
+      staffAlertsFailed,
       teamNumbers: teamNumbers.length,
       unread,
       ...bookingStats(allDue),
     },
     customers: due,
     bookings,
-    reminderSends: reminderSends(user.id),
+    reminderSends: reminderSends(ownerId),
     staffAlertSends: alerts,
     teamNumbers,
     campaigns,
-    settings: getUserSettings(user.id),
+    settings: getUserSettings(ownerId),
     connections: {
       insights: insightsStatus(),
       whatsapp: whatsappStatus(),
@@ -1117,8 +1131,8 @@ async function handleApi(req, res, url) {
     });
     try {
       await afterCustomerBooked(bookingId);
-    } catch {
-      // Booking is saved even if a staff alert cannot be recorded.
+    } catch (error) {
+      console.error(error && error.message ? error.message : error);
     }
     send(res, 200, {
       ok: true,
@@ -1880,9 +1894,13 @@ const server = createServer(async (req, res) => {
 
 const staffAlertEveryMs = Number(process.env.STAFF_ALERT_INTERVAL_MS || 30000);
 setInterval(() => {
-  processStaffAlerts().catch(() => {});
+  processStaffAlerts().catch((error) => {
+    console.error(error && error.message ? error.message : error);
+  });
 }, staffAlertEveryMs);
-processStaffAlerts().catch(() => {});
+processStaffAlerts().catch((error) => {
+  console.error(error && error.message ? error.message : error);
+});
 
 const followUpTickMs = Number(process.env.FOLLOWUP_TICK_MS || 30000);
 setInterval(() => {

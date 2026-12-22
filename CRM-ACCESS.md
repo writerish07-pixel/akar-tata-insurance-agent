@@ -66,7 +66,8 @@ Staff also cannot open another workshop’s data. Confirm booking, arrival, thre
 Admin can open:
 
 1. **Dashboard** (`#admin`)
-   - Stats and analytics only: Due soon, Overdue, campaigns sent, booked slots, confirmed bookings, follow-up stopped, booking confirmations, 2-hour reminders, contacted, no-shows, follow-up restarted, staff alerts, and team numbers
+   - Stats and analytics: Due soon, Overdue, campaigns sent, booked slots, confirmed bookings, follow-up stopped, booking confirmations, 2-hour reminders, contacted, no-shows, follow-up restarted, staff alerts, and team numbers
+   - Read-only staff alert sends, including failed team WhatsApps and the send error
 2. **CRM dashboard** and **WhatsApp inbox**, same customer work as CRM staff
 3. **Customer message** (`#customer`)
    - Reminder preview, send this reminder, open booking page
@@ -82,7 +83,7 @@ Admin can open:
    - Cannot disable, demote, or delete the last active admin
 6. **Sign out**
 
-Admin dashboard shows stats only. Reminder sending, booking confirmation, arrival, and inbox work live on the CRM screens.
+Admin dashboard shows stats and the staff alert send list. Reminder sending, booking confirmation, arrival, and inbox work live on the CRM screens. Failed staff WhatsApps stay on the dashboard and on Settings → Mobile number.
 
 ## Admin layout
 
@@ -98,6 +99,7 @@ Sidebar
 
 Dashboard
   Stats row
+  Staff alert sends
 
 Settings
   [Workshop] [Connections] [Uploads] [Mobile number] [Office PC]

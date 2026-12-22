@@ -187,6 +187,7 @@ ensureColumn("bookings", "follow_up_sent_at", "TEXT");
 ensureColumn("bookings", "confirmation_sent_at", "TEXT");
 ensureColumn("bookings", "confirmation_status", "TEXT");
 ensureColumn("messages", "template_name", "TEXT");
+ensureColumn("staff_alert_log", "error", "TEXT");
 
 // Customer bookings used to be stored as confirmed without a staff confirm step.
 db.exec(`

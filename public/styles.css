@@ -473,6 +473,11 @@ th {
   font-size: 0.85rem;
 }
 
+#staff-alert-list,
+#settings-staff-alert-list {
+  margin-top: 0.8rem;
+}
+
 .settings {
   display: grid;
   grid-template-columns: 1fr 1fr;
