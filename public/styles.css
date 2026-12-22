@@ -505,6 +505,21 @@ th {
   margin-top: 0.75rem;
 }
 
+.lead-form {
+  margin-top: 1rem;
+}
+
+.lead-form h3,
+.lead-form .hint {
+  grid-column: 1 / -1;
+  margin: 0;
+}
+
+.lead-form label:nth-child(5),
+.lead-form label:last-child {
+  grid-column: auto;
+}
+
 .book-page {
   min-height: 100vh;
   display: grid;

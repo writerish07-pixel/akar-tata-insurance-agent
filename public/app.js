@@ -722,6 +722,57 @@ document.getElementById("crm-excel-file").addEventListener("change", async (even
   event.target.value = "";
 });
 
+function leadPayload(form) {
+  return {
+    name: form.name.value.trim(),
+    mobile: form.mobile.value.trim(),
+    model: form.model.value.trim(),
+    registration: form.registration.value.trim(),
+    chassis: form.chassis.value.trim(),
+    dueDate: form.dueDate.value,
+    lastService: form.lastService.value,
+  };
+}
+
+async function saveLead(form, statusEl, reload) {
+  if (statusEl) {
+    statusEl.textContent = "";
+    statusEl.classList.add("hidden");
+  }
+  try {
+    const saved = await api("/api/customers", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(leadPayload(form)),
+    });
+    form.reset();
+    showToast(`Saved ${saved.customer.name}.`);
+    if (statusEl) {
+      statusEl.textContent = `Saved ${saved.customer.name} · ${saved.customer.dueDate || ""}`;
+      statusEl.classList.remove("hidden", "error");
+      statusEl.classList.add("ok");
+    }
+    await reload();
+  } catch (error) {
+    showToast(error.message);
+    if (statusEl) {
+      statusEl.textContent = error.message;
+      statusEl.classList.remove("hidden", "ok");
+      statusEl.classList.add("error");
+    }
+  }
+}
+
+document.getElementById("admin-lead-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveLead(event.target, document.getElementById("admin-lead-status"), loadDashboard);
+});
+
+document.getElementById("crm-lead-form").addEventListener("submit", async (event) => {
+  event.preventDefault();
+  await saveLead(event.target, document.getElementById("crm-lead-status"), loadCrm);
+});
+
 document.getElementById("csv-file").addEventListener("change", async (event) => {
   const file = event.target.files[0];
   if (!file) return;
