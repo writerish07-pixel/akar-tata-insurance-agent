@@ -593,6 +593,7 @@ async function loadPreview() {
     <div><dt>To</dt><dd>${escapeHtml(data.customer.name)} · ${escapeHtml(data.customer.mobile || "No mobile")}</dd></div>
     <div><dt>Vehicle</dt><dd>${escapeHtml(data.customer.model)} · ${escapeHtml(data.customer.registration || data.customer.chassis)}</dd></div>
     <div><dt>Due</dt><dd>${escapeHtml(data.customer.dueDate || "—")}</dd></div>
+    <div><dt>Template</dt><dd>${escapeHtml(data.templateName || data.reminderSkipMessage || "No due template today")}</dd></div>
     <div><dt>From</dt><dd>${escapeHtml(data.whatsappName)}</dd></div>`;
   document.getElementById("open-booking").href = data.bookingUrl;
 }
@@ -659,11 +660,23 @@ async function confirmBooking(customerId) {
   await refreshCrmViews();
 }
 
+function remindToast(result) {
+  const send = result && result.result ? result.result : result || {};
+  if (send.skipped) return send.error || "No reminder was sent.";
+  if (!send.ok) return send.error || "Reminder was not sent.";
+  if (send.mode === "local") return "Reminder recorded in local WhatsApp mode.";
+  return send.templateName ? `Reminder sent with ${send.templateName}.` : "Reminder sent.";
+}
+
 document.getElementById("due-body").addEventListener("click", async (event) => {
   const remind = event.target.closest("[data-remind]");
   if (!remind) return;
-  const result = await api(`/api/customers/${remind.dataset.remind}/remind`, { method: "POST" });
-  showToast(result.result.mode === "local" ? "Reminder recorded in local WhatsApp mode." : "Reminder sent.");
+  try {
+    const result = await api(`/api/customers/${remind.dataset.remind}/remind`, { method: "POST" });
+    showToast(remindToast(result));
+  } catch (error) {
+    showToast(error.message || "Reminder was not sent.");
+  }
   await loadDashboard();
 });
 
@@ -1048,7 +1061,12 @@ document.getElementById("campaign-list").addEventListener("click", async (event)
   const btn = event.target.closest("[data-send-campaign]");
   if (!btn) return;
   const result = await api(`/api/campaigns/${btn.dataset.sendCampaign}/send`, { method: "POST" });
-  showToast(`Campaign recorded for ${result.sent} customers (${result.mode} mode).`);
+  const failed = result.failed ? ` ${result.failed} failed.` : "";
+  showToast(
+    result.mode === "local"
+      ? `Campaign recorded for ${result.sent} customers (local mode).${failed}`
+      : `Campaign sent to ${result.sent} customers.${failed}`
+  );
   await loadDashboard();
 });
 
@@ -1113,8 +1131,12 @@ document.getElementById("booking-btn").addEventListener("click", () => {
 
 document.getElementById("send-preview").addEventListener("click", async () => {
   if (!state.previewCustomerId) return;
-  await api(`/api/customers/${state.previewCustomerId}/remind`, { method: "POST" });
-  showToast("Reminder recorded with a Booking button.");
+  try {
+    const result = await api(`/api/customers/${state.previewCustomerId}/remind`, { method: "POST" });
+    showToast(remindToast(result));
+  } catch (error) {
+    showToast(error.message || "Reminder was not sent.");
+  }
 });
 
 window.addEventListener("hashchange", renderScreen);

@@ -116,7 +116,18 @@ export function toIso(date) {
 }
 
 export function todayIso(now = new Date()) {
-  return toIso(new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate())));
+  const parts = Object.fromEntries(
+    new Intl.DateTimeFormat("en-CA", {
+      timeZone: "Asia/Kolkata",
+      year: "numeric",
+      month: "2-digit",
+      day: "2-digit",
+    })
+      .formatToParts(now)
+      .filter((part) => part.type !== "literal")
+      .map((part) => [part.type, part.value])
+  );
+  return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
 export function addDaysIso(iso, days) {

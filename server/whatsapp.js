@@ -1,4 +1,4 @@
-const BOTSPACE_BASE_URL = "https://public-api.bot.space";
+const BOTSPACE_BASE_URL = (process.env.BOTSPACE_BASE_URL || "https://public-api.bot.space").replace(/\/$/, "");
 
 function botspaceConfigured() {
   return Boolean(process.env.BOTSPACE_API_KEY && process.env.BOTSPACE_CHANNEL_ID);
@@ -69,22 +69,74 @@ async function graphSend(payload) {
   return data.messages && data.messages[0] ? data.messages[0].id : "";
 }
 
-async function botspaceSend(path, payload) {
+function botspaceReason(data, fallback) {
+  if (!data || typeof data !== "object") return fallback;
+  const nested = data.data && typeof data.data === "object" ? data.data : {};
+  const value = data.message || data.error || data.failedReason || nested.message || nested.failedReason || nested.error;
+  if (Array.isArray(value)) return value.map((item) => String(item)).join("; ") || fallback;
+  if (value && typeof value === "object") return JSON.stringify(value);
+  return value ? String(value) : fallback;
+}
+
+function botspaceUrl(path) {
   const channelId = encodeURIComponent(process.env.BOTSPACE_CHANNEL_ID);
   const apiKey = encodeURIComponent(process.env.BOTSPACE_API_KEY);
-  const response = await fetch(`${BOTSPACE_BASE_URL}/v1/${channelId}/message/${path}?apiKey=${apiKey}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
+  return `${BOTSPACE_BASE_URL}/v1/${channelId}${path}?apiKey=${apiKey}`;
+}
+
+async function botspaceRequest(path, { method = "GET", payload } = {}) {
+  const response = await fetch(botspaceUrl(path), {
+    method,
+    headers: payload ? { "Content-Type": "application/json" } : undefined,
+    body: payload ? JSON.stringify(payload) : undefined,
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
-    const reason =
-      (data && (data.message || data.error || (data.data && data.data.message))) || `HTTP ${response.status}`;
-    throw new Error(String(reason));
+    throw new Error(botspaceReason(data, `HTTP ${response.status}`));
   }
-  const result = data && data.data ? data.data : data;
-  return result && result.id ? String(result.id) : "";
+  if (data && (data.success === false || data.statusCode >= 400 || data.error)) {
+    throw new Error(botspaceReason(data, "Botspace rejected the WhatsApp send."));
+  }
+  return data && data.data ? data.data : data;
+}
+
+async function botspaceDeliveryFailure(messageId) {
+  if (!messageId) return "";
+  const waitMs =
+    process.env.BOTSPACE_DELIVERY_WAIT_MS == null || process.env.BOTSPACE_DELIVERY_WAIT_MS === ""
+      ? 800
+      : Number(process.env.BOTSPACE_DELIVERY_WAIT_MS);
+  if (waitMs > 0) {
+    await new Promise((resolve) => setTimeout(resolve, waitMs));
+  }
+  try {
+    const status = await botspaceRequest(`/message/${encodeURIComponent(messageId)}/delivery-status`);
+    if (status && String(status.status || "").toUpperCase() === "FAILED") {
+      return status.failedReason || "WhatsApp delivery failed.";
+    }
+    const message = await botspaceRequest(`/message/${encodeURIComponent(messageId)}`);
+    if (message && message.failed) {
+      return message.failedReason || "WhatsApp delivery failed.";
+    }
+  } catch {
+    // Delivery lookup is best-effort. The send response still decides success.
+  }
+  return "";
+}
+
+async function botspaceSend(path, payload) {
+  const result = await botspaceRequest(`/message/${path}`, { method: "POST", payload });
+  const status = String((result && result.status) || "").toLowerCase();
+  if (status && ["failed", "error", "rejected"].includes(status)) {
+    throw new Error(botspaceReason(result, `Botspace send status ${result.status}`));
+  }
+  const id = result && (result.id || result._id) ? String(result.id || result._id) : "";
+  if (!id) {
+    throw new Error(botspaceReason(result, "Botspace did not return a message id."));
+  }
+  const failedReason = await botspaceDeliveryFailure(id);
+  if (failedReason) throw new Error(failedReason);
+  return id;
 }
 
 async function sendViaBotspace({ mobile, body, bookingUrl, templateName, templateVariables }) {
@@ -225,6 +277,23 @@ function parseBotspaceEvent(event) {
     text,
     waId: event.id || "",
   };
+}
+
+export function parseDeliveryUpdates(payload) {
+  if (!payload) return [];
+  if (Array.isArray(payload)) return payload.flatMap((item) => parseDeliveryUpdates(item));
+  if (payload.event && payload.event !== "delivery-update") return [];
+  if (!payload.event && !payload.status && !payload.failedReason) return [];
+  if (payload.event !== "delivery-update") return [];
+  const waId = String(payload.id || "");
+  if (!waId) return [];
+  return [
+    {
+      waId,
+      status: String(payload.status || "").toLowerCase() || "sent",
+      failedReason: payload.failedReason || "",
+    },
+  ];
 }
 
 function parseMetaInbound(payload) {
