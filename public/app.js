@@ -83,7 +83,7 @@ function homeScreen() {
 }
 
 function allowedScreens() {
-  return isAdmin() ? ["admin", "customer", "settings", "users"] : ["crm", "inbox"];
+  return isAdmin() ? ["admin", "crm", "inbox", "customer", "settings", "users"] : ["crm", "inbox"];
 }
 
 function currentScreen() {
@@ -128,7 +128,10 @@ function renderScreen() {
   if (screen === "crm") loadCrm();
   if (screen === "customer") loadPreview();
   if (screen === "users") loadUsers();
-  if (screen === "settings") showSettingsTab(state.settingsTab);
+  if (screen === "settings") {
+    if (isAdmin() && !state.dashboard) loadDashboard().then(() => showSettingsTab(state.settingsTab));
+    else showSettingsTab(state.settingsTab);
+  }
 }
 
 function escapeHtml(value) {
@@ -287,6 +290,13 @@ function visibleCrmBookings() {
   return rows.filter((row) => (row.booking || row.noShow) && (row.booking || row.noShow).status === state.crmFilter);
 }
 
+function visibleCrmDue() {
+  const rows = (state.crm && state.crm.dueCustomers) || [];
+  if (state.filter === "all") return rows;
+  if (state.filter === "booked") return rows.filter((row) => row.booking || row.noShow);
+  return rows.filter((row) => row.status === state.filter);
+}
+
 async function loadDashboard() {
   const data = await api(`/api/dashboard?filter=${encodeURIComponent(state.filter)}`);
   state.dashboard = data;
@@ -332,92 +342,6 @@ async function loadDashboard() {
       : "Paste the Tata JWT. The saved token is not shown again.";
   }
 
-  document.getElementById("due-body").innerHTML = data.customers
-    .map(
-      (row) => `<tr>
-        <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
-        <td>${escapeHtml(row.model)} · ${escapeHtml(row.registration || row.chassis)}</td>
-        <td><span class="tag ${escapeHtml(row.status)}">${statusLabel(row.status)}</span><br />${escapeHtml(row.dueDate || "—")}</td>
-        <td>${followUpCell(row)}</td>
-        <td>${adminBookingCell(row)}</td>
-        <td>${adminArrivalCell(row)}</td>
-        <td>
-          ${
-            row.followUpStopped
-              ? `<span class="muted">Follow-up stopped</span>`
-              : `<button type="button" class="btn ghost small" data-remind="${row.id}">Remind</button>`
-          }
-        </td>
-      </tr>`
-    )
-    .join("");
-
-  document.getElementById("campaign-list").innerHTML = data.campaigns
-    .map(
-      (item) => `<li>
-        <strong>${escapeHtml(item.name)}</strong>
-        <p>${escapeHtml(item.audience)} · ${item.sent_count || 0} sent · ${escapeHtml(item.status)}</p>
-        <button type="button" class="btn small" data-send-campaign="${item.id}">Send campaign</button>
-      </li>`
-    )
-    .join("");
-
-  const bookings = data.bookings || [];
-  document.getElementById("booking-followup-body").innerHTML = bookings.length
-    ? bookings
-        .map((row) => {
-          const slot = row.booking || row.noShow;
-          const noShow = Boolean(row.noShow) && !row.booking;
-          const statusLabelText = noShow ? "No-show" : slot.status === "confirmed" ? "Confirmed" : "Booked";
-          const statusClass = noShow ? "not_arrived" : slot.status === "confirmed" ? "confirmed" : "booked";
-          return `<tr>
-            <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
-            <td>${escapeHtml(slot.date)} ${escapeHtml(slot.time)}</td>
-            <td><span class="tag ${escapeHtml(statusClass)}">${escapeHtml(statusLabelText)}</span></td>
-            <td>${contactCell(row)}</td>
-            <td>${confirmationCell(row)}</td>
-            <td>${twoHourCell(row)}</td>
-            <td>${adminArrivalCell(row)}</td>
-          </tr>`;
-        })
-        .join("")
-    : `<tr><td colspan="7" class="muted">No booked slots yet.</td></tr>`;
-
-  const sends = data.reminderSends || [];
-  document.getElementById("reminder-send-list").innerHTML = sends.length
-    ? sends
-        .map(
-          (item) => `<li>
-            <strong>${escapeHtml(item.templateName)}</strong>
-            <p>${escapeHtml(item.name)} · ${escapeHtml(item.status)} · ${escapeHtml(formatStamp(item.createdAt))}</p>
-          </li>`
-        )
-        .join("")
-    : `<li class="muted">No reminder or booking WhatsApp recorded yet.</li>`;
-
-  const alerts = data.staffAlertSends || [];
-  document.getElementById("staff-alert-list").innerHTML = alerts.length
-    ? alerts
-        .map(
-          (item) => `<li>
-            <strong>${escapeHtml(item.templateName)}</strong>
-            <p>${escapeHtml(staffAlertKind(item.kind))} · ${escapeHtml(item.name)} · ${escapeHtml(displayTeamMobile(item.mobile))} · ${escapeHtml(item.status)} · ${escapeHtml(formatStamp(item.createdAt))}</p>
-          </li>`
-        )
-        .join("")
-    : `<li class="muted">No staff WhatsApp recorded yet.</li>`;
-
-  const numbers = data.teamNumbers || [];
-  document.getElementById("dashboard-team-number-list").innerHTML = numbers.length
-    ? numbers
-        .map(
-          (item) => `<li>
-            <strong>${escapeHtml(item.name)}</strong>
-            <p>${escapeHtml(item.mobile)}</p>
-          </li>`
-        )
-        .join("")
-    : `<li class="muted">No team WhatsApp numbers saved yet.</li>`;
 }
 
 async function loadCrm() {
@@ -426,7 +350,7 @@ async function loadCrm() {
   state.user = data.user;
   state.whatsappMode = data.whatsapp.mode;
   applyRoleChrome();
-  document.getElementById("signed-in-as").textContent = `${data.user.userId} · CRM staff`;
+  document.getElementById("signed-in-as").textContent = `${data.user.userId} · ${data.user.role === "admin" ? "admin" : "CRM staff"}`;
   document.getElementById("crm-stat-unread").textContent = data.stats.unread || 0;
   document.getElementById("crm-stat-booked").textContent = data.stats.booked || 0;
   document.getElementById("crm-stat-confirmed").textContent = data.stats.confirmed || 0;
@@ -439,6 +363,38 @@ async function loadCrm() {
   const banner = document.getElementById("mode-banner");
   banner.textContent = data.whatsapp.detail;
   banner.classList.toggle("local", data.whatsapp.mode === "local");
+
+  const dueRows = visibleCrmDue();
+  document.getElementById("due-body").innerHTML = dueRows.length
+    ? dueRows
+        .map(
+          (row) => `<tr>
+        <td><strong>${escapeHtml(row.name)}</strong><br /><span class="muted">${escapeHtml(row.mobile || "No mobile")}</span></td>
+        <td>${escapeHtml(row.model)} · ${escapeHtml(row.registration || row.chassis)}</td>
+        <td><span class="tag ${escapeHtml(row.status)}">${statusLabel(row.status)}</span><br />${escapeHtml(row.dueDate || "—")}</td>
+        <td>${followUpCell(row)}</td>
+        <td>${escapeHtml(row.lastReminder || "Not sent")}</td>
+        <td>
+          ${
+            row.followUpStopped
+              ? `<span class="muted">Follow-up stopped</span>`
+              : `<button type="button" class="btn ghost small" data-remind="${row.id}">Remind</button>`
+          }
+        </td>
+      </tr>`
+        )
+        .join("")
+    : `<tr><td colspan="6" class="muted">No due customers in this view.</td></tr>`;
+
+  document.getElementById("campaign-list").innerHTML = (data.campaigns || [])
+    .map(
+      (item) => `<li>
+        <strong>${escapeHtml(item.name)}</strong>
+        <p>${escapeHtml(item.audience)} · ${item.sent_count || 0} sent · ${escapeHtml(item.status)}</p>
+        <button type="button" class="btn small" data-send-campaign="${item.id}">Send campaign</button>
+      </li>`
+    )
+    .join("") || `<li class="muted">No campaigns yet.</li>`;
 
   const rows = visibleCrmBookings();
   document.getElementById("crm-booking-body").innerHTML = rows.length
@@ -599,7 +555,7 @@ async function loadPreview() {
 }
 
 async function refreshCrmViews() {
-  if (!isAdmin()) await loadCrm();
+  await loadCrm();
   if (currentScreen() === "inbox") {
     if (state.activeThreadId) await loadThread(state.activeThreadId);
     await loadThreads();
@@ -616,7 +572,7 @@ document.querySelectorAll("[data-due]").forEach((btn) => {
   btn.addEventListener("click", async () => {
     state.filter = btn.dataset.due;
     document.querySelectorAll("[data-due]").forEach((chip) => chip.classList.toggle("active", chip === btn));
-    await loadDashboard();
+    await loadCrm();
   });
 });
 
@@ -677,7 +633,7 @@ document.getElementById("due-body").addEventListener("click", async (event) => {
   } catch (error) {
     showToast(error.message || "Reminder was not sent.");
   }
-  await loadDashboard();
+  await loadCrm();
 });
 
 document.getElementById("crm-booking-body").addEventListener("click", async (event) => {
@@ -1054,7 +1010,7 @@ document.getElementById("new-campaign").addEventListener("click", async () => {
     body: JSON.stringify({ name: "Service due reminders", audience: "due" }),
   });
   showToast("Campaign draft saved.");
-  await loadDashboard();
+  await loadCrm();
 });
 
 document.getElementById("campaign-list").addEventListener("click", async (event) => {
@@ -1067,7 +1023,7 @@ document.getElementById("campaign-list").addEventListener("click", async (event)
       ? `Campaign recorded for ${result.sent} customers (local mode).${failed}`
       : `Campaign sent to ${result.sent} customers.${failed}`
   );
-  await loadDashboard();
+  await loadCrm();
 });
 
 document.querySelectorAll("[data-thread-filter]").forEach((btn) => {

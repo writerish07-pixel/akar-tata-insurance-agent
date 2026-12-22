@@ -122,6 +122,25 @@ test("manual Remind reports skip reasons and sends the overdue today template", 
     });
     assert.equal(dueToday.data.result.ok, true);
     assert.equal(dueToday.data.result.templateName, "service_due_today");
+
+    await json(base, "/api/users", {
+      method: "POST",
+      token,
+      body: { userId: "crm-staff", password: "staff-pass", role: "user" },
+    });
+    const staffLogin = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "crm-staff", password: "staff-pass" },
+    });
+    const staffRemind = await json(base, `/api/customers/${byChassis.MATDUE0B.id}/remind`, {
+      method: "POST",
+      token: staffLogin.data.token,
+    });
+    assert.equal(staffRemind.response.status, 200);
+    assert.equal(staffRemind.data.result.ok, true);
+    const crm = await json(base, "/api/crm", { token: staffLogin.data.token });
+    assert.equal(crm.response.status, 200);
+    assert.equal(crm.data.dueCustomers.some((row) => row.chassis === "MATDUE0B"), true);
   } finally {
     child.kill("SIGTERM");
   }

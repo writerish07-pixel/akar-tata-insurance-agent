@@ -19,6 +19,7 @@ CRM staff can open only these screens after sign-in:
 
 1. **CRM dashboard** (`#crm`)
    - Counts: unread replies, booked slots, confirmed bookings, waiting, arrived, not arrived
+   - Due-customer list with **Remind** and reminder campaigns
    - **Upload Excel** using the same customer columns as the admin CSV or Excel upload
    - **Download sample**, the same sample Excel the admin Uploads tab already downloads
    - Workshop customer list for this dealership. A successful upload shows the imported customers here. A failed upload shows the error on the page
@@ -47,12 +48,12 @@ CRM staff may use these actions:
 
 Staff must not see admin settings or admin tools. These stay closed in the menu and return **403** if called:
 
-- Admin dashboard, due-customer reminder list, and reminder campaigns
+- Admin dashboard analytics
 - Customer reminder preview and **Send this reminder**
 - **Users**, including creating accounts or changing roles
 - **Settings**, including workshop details, Tata Insights JWT, date range, Sync customers, admin Uploads, sample data, office PC upload keys, and team WhatsApp numbers on the Mobile number tab
 - Connection status for Insights JWT and upload keys
-- Insights sync, campaign create or send, and per-customer Remind
+- Insights sync
 - Load sample data from Settings
 
 CRM staff can upload Excel and download the sample from the CRM dashboard. They still cannot open Settings. Admin Settings uploads stay available to admin.
@@ -64,36 +65,31 @@ Staff also cannot open another workshop’s data. Confirm booking, arrival, thre
 Admin can open:
 
 1. **Dashboard** (`#admin`)
-   - Clean due-customer view: Due soon, Overdue, campaigns sent, booked slots, confirmed bookings, follow-up stopped, booking confirmations, 2-hour reminders, contacted, no-shows, follow-up restarted, staff alerts, and team numbers
-   - Due list with filters, **Remind**, due-template follow-up, and booked, confirmed, contact, arrival, and no-show status as read-only
-   - Booking follow-up list: slot, contact status, confirmation, 2-hour reminder, arrival, and follow-up restarted after a no-show as read-only
-   - Reminder sends for due templates, booking confirmation, and the 2-hour reminder
-   - Staff-alert sends and saved team mobile numbers as read-only
-   - Reminder campaigns: create and send
-   - Preview customer message
-2. **Customer message** (`#customer`)
+   - Stats and analytics only: Due soon, Overdue, campaigns sent, booked slots, confirmed bookings, follow-up stopped, booking confirmations, 2-hour reminders, contacted, no-shows, follow-up restarted, staff alerts, and team numbers
+2. **CRM dashboard** and **WhatsApp inbox**, same customer work as CRM staff
+3. **Customer message** (`#customer`)
    - Reminder preview, send this reminder, open booking page
-3. **Settings** (`#settings`) with related tabs:
+4. **Settings** (`#settings`) with related tabs:
    - **Workshop** — dealership name, WhatsApp display name, reminder window, service interval, public booking URL
    - **Connections** — Insights status, Tata Insights JWT, Next Service Date from/to, Sync customers, WhatsApp mode
    - **Uploads** — CSV or Excel upload, download sample Excel, load sample data
    - **Mobile number** — add, edit, and remove team WhatsApp numbers that receive staff booking alerts. Saving a number does not create a desk login.
    - **Office PC** — create, copy, list, and revoke upload keys
-4. **Users** (`#users`)
+5. **Users** (`#users`)
    - Create an admin or CRM staff account with user id, password, and role
    - Show each account's role, change another account's role, reset password, disable, enable, or delete
    - Cannot disable, demote, or delete the last active admin
-5. **Sign out**
+6. **Sign out**
 
-Admin dashboard does not show the CRM WhatsApp inbox, booking confirm buttons, arrival buttons, or the settings form.
-
-Admin keeps users, connections, uploads, campaigns, and settings. Admin does not use the CRM inbox in this layout. Booking confirmation and arrival are CRM staff work.
+Admin dashboard shows stats only. Reminder sending, booking confirmation, arrival, and inbox work live on the CRM screens.
 
 ## Admin layout
 
 ```
 Sidebar
   Dashboard
+  CRM dashboard
+  WhatsApp inbox
   Customer message
   Settings
   Users
@@ -101,16 +97,13 @@ Sidebar
 
 Dashboard
   Stats row
-  Due customers          Reminder campaigns
-  Booking follow-up      Reminder sends
-  Staff alerts           Team numbers
 
 Settings
   [Workshop] [Connections] [Uploads] [Mobile number] [Office PC]
   one tab panel at a time
 ```
 
-The dashboard is the daily reminder view. Related setup lives under Settings tabs so the dashboard stays uncluttered.
+The dashboard is analytics only. Daily reminder and booking work lives on the CRM screens. Related setup lives under Settings tabs.
 
 ## CRM layout
 
@@ -122,6 +115,8 @@ Sidebar
 
 CRM dashboard
   Booking and arrival stats
+  Due customers: Remind
+  Reminder campaigns
   Customer list: Upload Excel, Download sample
   Booking board: Confirm booking, arrival, Open chat
 

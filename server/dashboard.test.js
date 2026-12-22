@@ -161,12 +161,6 @@ test("admin dashboard shows reminder, confirmation, 2-hour, and read-only bookin
     const staffDashboard = await json(base, "/api/dashboard", { token: staffToken });
     assert.equal(staffDashboard.response.status, 403);
 
-    const adminConfirm = await json(base, `/api/customers/${dueSoon.id}/confirm-booking`, {
-      method: "POST",
-      token: adminToken,
-    });
-    assert.equal(adminConfirm.response.status, 403);
-
     await json(base, "/api/dev/run-followups", {
       method: "POST",
       token: adminToken,

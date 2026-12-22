@@ -33,14 +33,14 @@ When Railway cannot open Insights, use the office PC connector. The admin create
 
 On first start for the admin, the server loads the sample Insights CSV into a local SQLite database at `data/service-desk.sqlite`.
 
-- **Admin dashboard:** due customers, reminder campaigns, due-template follow-up, booking confirmation, 2-hour reminder, contact status, staff-alert sends, saved team numbers, and read-only booked, confirmed, arrival, no-show, and follow-up restart status
+- **Admin dashboard:** stats and analytics only
 - **Settings:** Workshop, Connections, Uploads, Mobile number, and Office PC tabs
 - **Users:** admin creates admin or CRM staff accounts, shows each account role, changes another account's role, resets passwords, and disables or deletes accounts. The last active admin cannot be disabled, demoted, or deleted.
-- **CRM dashboard:** booking confirmation, arrival, inbox counts, Excel upload, sample download, and the workshop customer list
+- **CRM dashboard:** due-customer reminders, campaigns, booking confirmation, arrival, inbox counts, Excel upload, sample download, and the workshop customer list
 - **WhatsApp inbox:** customer replies, Confirm booking, and arrival
 - **Customer:** `/book/<token>` slot booking from the WhatsApp Booking button
 
-CRM staff can open the CRM dashboard and WhatsApp inbox. From the CRM dashboard they can upload Excel and download the sample. They cannot open admin Settings, Users, campaigns, or connections. Access details: [`CRM-ACCESS.md`](CRM-ACCESS.md).
+CRM staff can open the CRM dashboard and WhatsApp inbox. From the CRM dashboard they can send reminders, run campaigns, upload Excel, and download the sample. They cannot open admin Settings, Users, or connections. Admin can also open the CRM screens for customer work. Access details: [`CRM-ACCESS.md`](CRM-ACCESS.md).
 
 Due-service reminders use these Meta template names: `service_due_7_day` at 7 days, `service_due_3_days` at 3 days, `service_due_1_day` at 1 day, and `service_due_today` on the due date. Template variables are `{{1}}` customer name, `{{2}}` vehicle, `{{3}}` due date, and `{{4}}` booking link. If the customer books from that link, later due-service reminders for that service stop.
 
