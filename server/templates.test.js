@@ -38,7 +38,7 @@ test("proposed booking templates do not start or end with a variable", () => {
   for (const body of [BOOKING_CONFIRMATION_BODY, BOOKING_TWO_HOUR_BODY]) {
     assert.equal(body.startsWith("{{"), false);
     assert.equal(body.endsWith("}}"), false);
-    assert.match(body, /Akar Tata, Pune$/);
+    assert.match(body, /Akar Tata, Jaipur, Rajasthan$/);
   }
   assert.equal(BOOKING_CONFIRMATION_TEMPLATE, "booking_confirmed");
   assert.equal(BOOKING_TWO_HOUR_TEMPLATE, "service_booking_2_hour");

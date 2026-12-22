@@ -424,7 +424,8 @@ function bookingUrl(customer, token) {
 function reminderText(customer, token) {
   const due = decorateCustomer(customer).dueDate || "soon";
   const url = bookingUrl(customer, token);
-  return `Hello ${firstName(customer.name)}, your ${vehicleLabel(customer)} is due for service on ${due}. Book a slot: ${url}. Akar Tata, Pune`;
+  const dealership = getUserSettings(customer.owner_id).dealership || "Akar Tata, Jaipur, Rajasthan";
+  return `Hello ${firstName(customer.name)}, your ${vehicleLabel(customer)} is due for service on ${due}. Book a slot: ${url}. ${dealership}`;
 }
 
 function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status, templateName }) {
