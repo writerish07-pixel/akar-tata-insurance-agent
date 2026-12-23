@@ -138,17 +138,12 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
 
     const blankPage = await json(base, `/api/staff/contact/${contactToken}`);
     assert.equal(blankPage.data.confirmation.canSend, false);
-    assert.equal(blankPage.data.confirmation.canConfirm, true);
+    assert.equal(blankPage.data.confirmation.canConfirm, false);
     const blankSend = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
     assert.equal(blankSend.response.status, 409);
-    const creConfirm = await json(base, `/api/staff/contact/${contactToken}/confirm`, { method: "POST" });
-    assert.equal(creConfirm.response.status, 200);
-    assert.equal(creConfirm.data.booking.status, "confirmed");
-    assert.equal(creConfirm.data.confirmation.canSend, false);
-    assert.equal(creConfirm.data.confirmation.canConfirm, false);
-    const afterCreConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    assert.equal(afterCreConfirm.data.customer.booking.status, "confirmed");
-    assert.equal(afterCreConfirm.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"), false);
+    const blankConfirm = await json(base, `/api/staff/contact/${contactToken}/confirm`, { method: "POST" });
+    assert.equal(blankConfirm.response.status, 409);
+    assert.equal(blankConfirm.data.page.booking.status, "booked");
 
     const notContacted = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
@@ -156,18 +151,30 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
     });
     assert.equal(notContacted.response.status, 200);
     assert.equal(notContacted.data.confirmation.canSend, false);
+    assert.equal(notContacted.data.confirmation.canConfirm, false);
+    assert.equal(notContacted.data.callback.open, true);
     const notContactedSend = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
     assert.equal(notContactedSend.response.status, 409);
     const afterNotContacted = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(afterNotContacted.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"), false);
+    assert.equal(afterNotContacted.data.customer.booking.callbackOpen, true);
 
     const contacted = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
       body: { mark: "contacted" },
     });
     assert.equal(contacted.response.status, 200);
-    assert.equal(contacted.data.booking.status, "confirmed");
-    assert.equal(contacted.data.confirmation.canSend, true);
+    assert.equal(contacted.data.booking.status, "booked");
+    assert.equal(contacted.data.confirmation.canConfirm, true);
+    assert.equal(contacted.data.confirmation.canSend, false);
+    const creConfirm = await json(base, `/api/staff/contact/${contactToken}/confirm`, { method: "POST" });
+    assert.equal(creConfirm.response.status, 200);
+    assert.equal(creConfirm.data.booking.status, "confirmed");
+    assert.equal(creConfirm.data.confirmation.canSend, true);
+    assert.equal(creConfirm.data.confirmation.canConfirm, false);
+    const afterCreConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
+    assert.equal(afterCreConfirm.data.customer.booking.status, "confirmed");
+    assert.equal(afterCreConfirm.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"), false);
     const afterCall = await json(base, `/api/customers/${customer.id}`, { token: staffToken });
     assert.equal(afterCall.data.customer.booking.contactStatus, "contacted");
     assert.ok(afterCall.data.customer.booking.contactedAt);
@@ -309,11 +316,13 @@ test("a failed confirmation send stays retryable", async () => {
       method: "POST",
       body: { mark: "contacted" },
     });
+    const creConfirm = await json(base, `/api/staff/contact/${booking.contact_token}/confirm`, { method: "POST" });
+    assert.equal(creConfirm.response.status, 200);
     const failed = await json(base, `/api/staff/contact/${booking.contact_token}/confirmation`, { method: "POST" });
     assert.equal(failed.response.status, 502);
     assert.equal(failed.data.page.confirmation.sent, false);
     assert.equal(failed.data.page.confirmation.canSend, true);
-    assert.equal(failed.data.page.booking.status, "booked");
+    assert.equal(failed.data.page.booking.status, "confirmed");
     const retryPage = await json(base, `/api/staff/contact/${booking.contact_token}`);
     assert.equal(retryPage.data.confirmation.canSend, true);
   } finally {

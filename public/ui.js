@@ -257,6 +257,10 @@ export function callState(booking) {
   if (!booking) return "";
   const when = callWhen(booking);
   const suffix = when ? `, ${when}` : "";
+  if (booking.callbackOpen && booking.contactStatus === "not_contacted") {
+    return booking.callbackDue ? `Call back now${suffix}` : `Could not reach, call back every 15 minutes${suffix}`;
+  }
+  if (booking.callbackOpen) return `Call back until the booking is confirmed${suffix}`;
   if (booking.contactStatus === "contacted") return `Team has called${suffix}`;
   if (booking.contactStatus === "not_contacted") return `Team could not reach them${suffix}`;
   return "Not called yet";

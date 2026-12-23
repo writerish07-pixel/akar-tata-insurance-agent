@@ -28,6 +28,7 @@ Old addresses (`#admin`, `#crm`, `#inbox`, `#customer`) open the matching new sc
 - Save the result of a call, a call-back day and a team note
 - Book, confirm, move and cancel a service, and mark **Arrived** or **Did not come**
 - Send the confirmation WhatsApp after the team has marked the call
+- See a Could not reach callback on Today, Bookings, Chats and Customers
 - See CRE stats: assigned, connected, confirmed, showed up, the other CRE outcomes, and turnaround
 - Send one reminder or a campaign
 - Upload Excel or CSV, download the sample, add, edit and delete customers
@@ -44,7 +45,7 @@ The server refuses the admin-only requests with **403** for staff. It is not onl
 ## Links without a sign-in
 
 - **Customer booking page:** the customer's own link shows their first name, car and booking, and nothing else about them.
-- **Team links:** team WhatsApp numbers get a link to mark a call, confirm the booking, send the customer confirmation after the call, or mark an arrival. It works for that booking only. A team number is not a user account.
+- **Team links:** team WhatsApp numbers get a link to mark a call, then confirm the booking, then send the customer confirmation, or mark an arrival. **Could not reach** shows a callback every 15 minutes until the booked time. It works for that booking only. A team number is not a user account.
 
 ## Sign-in safety
 

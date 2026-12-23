@@ -174,6 +174,7 @@ export function bookingBox(row) {
     booking.assignedName && `Given to ${booking.assignedName}${booking.assignedMobile ? `, ${mobile(booking.assignedMobile)}` : ""}`,
     booking.contactStatus === "contacted" && `The team has called the customer${calledAt ? `, ${calledAt}` : ""}`,
     booking.contactStatus === "not_contacted" && `The team could not reach the customer${calledAt ? `, ${calledAt}` : ""}`,
+    booking.callbackOpen && (booking.callbackDue ? "Call back now, every 15 minutes until the booked time" : "Callback open: call again every 15 minutes until the call connects and the booking is confirmed"),
     !booking.contactStatus && "The team has not marked a call yet",
     row.bookingConfirmation?.sent && "Confirmation WhatsApp sent",
     row.twoHourReminder?.sent && "2-hour reminder sent",

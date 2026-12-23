@@ -127,6 +127,7 @@ export function createDesk(app) {
         const waiting = Boolean(chat.last_in && oldest && chat.last_in >= oldest && chat.last_in > Math.max(chat.last_reply || 0, customer.chat_done_id || 0));
         if (waiting) queues.push("reply");
         if (active && active.status === "booked" && active.slot_date >= today && active.arrival !== "arrived") queues.push("confirm");
+        if (active && Number(active.callback_open) === 1 && active.contact_status !== "contacted") queues.push("call");
         if (active && active.arrival !== "arrived" && active.slot_date <= today) queues.push("arriving");
         const snoozed = customer.snooze_until && customer.snooze_until > today;
         // Closed without anyone saying whether they came. Shown for two weeks, or until it is known.

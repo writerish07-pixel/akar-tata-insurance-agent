@@ -189,6 +189,9 @@ ensureColumn("bookings", "confirmation_status", "TEXT");
 ensureColumn("bookings", "assigned_team_number_id", "INTEGER");
 ensureColumn("bookings", "assigned_name", "TEXT");
 ensureColumn("bookings", "assigned_mobile", "TEXT");
+ensureColumn("bookings", "callback_open", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("bookings", "callback_next_at", "TEXT");
+ensureColumn("bookings", "callback_last_at", "TEXT");
 ensureColumn("messages", "template_name", "TEXT");
 ensureColumn("staff_alert_log", "error", "TEXT");
 
