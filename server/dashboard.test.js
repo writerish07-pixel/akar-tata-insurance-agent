@@ -289,7 +289,7 @@ test("admin dashboard shows contact, staff alerts, team numbers, and follow-up r
     assert.equal(afterBook.data.teamNumbers[0].mobile, "9000000211");
     assert.equal(afterBook.data.stats.teamNumbers, 1);
     assert.equal(afterBook.data.staffAlertSends.length, 1);
-    assert.equal(afterBook.data.staffAlertSends[0].templateName, "staff_booking_alert");
+    assert.equal(afterBook.data.staffAlertSends[0].templateName, "service_booking_confirmed");
     assert.equal(afterBook.data.staffAlertSends[0].kind, "booking");
     assert.equal(afterBook.data.staffAlertSends[0].staffUrl, undefined);
     assert.equal(afterBook.data.bookings[0].booking.contactStatus, "");

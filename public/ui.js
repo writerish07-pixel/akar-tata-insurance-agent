@@ -243,7 +243,7 @@ const TEMPLATES = {
   service_due_today: "Due today or overdue",
   booking_confirmed_jaipur: "Booking confirmed",
   service_booking_2_hour: "2 hours before the slot",
-  staff_booking_alert: "New booking, to the team",
+  service_booking_confirmed: "New booking, to the team",
   staff_booking_today: "Arriving today, to the team",
   staff_booking_showup: "Did they come, to the team",
 };

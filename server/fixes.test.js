@@ -571,10 +571,12 @@ test("team WhatsApp failures show to CRM staff, late failures included", async (
   const { id } = await booked(app, "TEA1", at(20));
   const seen = async () => (await app.call("GET", "/api/today", null, { token })).data.teamFailed.map((row) => row.id);
   assert.deepEqual(await seen(), []);
-  const [alert] = app.sql("SELECT wa_id FROM staff_alert_log");
+  const [alert] = app.sql("SELECT wa_id, template_name FROM staff_alert_log");
   assert.ok(alert.wa_id);
+  assert.equal(alert.template_name, "service_booking_confirmed");
   await app.call("POST", "/webhooks/whatsapp", { event: "delivery-update", id: alert.wa_id, messageId: alert.wa_id, status: "failed", failedReason: "Not on WhatsApp" });
   assert.deepEqual(await seen(), [id]);
+  assert.equal(app.sql("SELECT template_name FROM staff_alert_log")[0].template_name, "service_booking_confirmed");
 });
 
 test("mobile numbers are saved as 10 digits, old ones included", async (t) => {
