@@ -146,7 +146,8 @@ test("customer template sync stores every approved Botspace template and skips o
     );
     assert.equal(synced.data.templates[1].buttons, "Booking");
     assert.equal(synced.data.expected.find((row) => row.name === "service_due_today").approved, true);
-    assert.equal(synced.data.expected.find((row) => row.name === "booking_confirmed").approved, false);
+    assert.equal(synced.data.expected.find((row) => row.name === "booking_confirmed_jaipur").approved, false);
+    assert.equal(synced.data.expected.some((row) => row.name === "booking_confirmed"), false);
     assert.equal(
       requests.some((item) => item.includes("/v1/channel-1/template/q") && item.includes("status=APPROVED")),
       true

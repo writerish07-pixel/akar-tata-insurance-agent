@@ -5,8 +5,10 @@ import {
   BOOKING_CONFIRMATION_TEMPLATE,
   BOOKING_TWO_HOUR_BODY,
   BOOKING_TWO_HOUR_TEMPLATE,
+  confirmationTemplateVariables,
   dueTemplateName,
   dueTemplateVariables,
+  fillTemplate,
   manualDueTemplateName,
   reminderSkipMessage,
   twoHourReminderAt,
@@ -40,8 +42,27 @@ test("proposed booking templates do not start or end with a variable", () => {
     assert.equal(body.endsWith("}}"), false);
     assert.match(body, /Akar Tata, Jaipur, Rajasthan$/);
   }
-  assert.equal(BOOKING_CONFIRMATION_TEMPLATE, "booking_confirmed");
+  assert.equal(BOOKING_CONFIRMATION_TEMPLATE, "booking_confirmed_jaipur");
+  assert.notEqual(BOOKING_CONFIRMATION_TEMPLATE, "booking_confirmed");
   assert.equal(BOOKING_TWO_HOUR_TEMPLATE, "service_booking_2_hour");
+  assert.equal(
+    BOOKING_CONFIRMATION_BODY,
+    "Hello {{1}}, your {{2}} service is booked for {{3}} at {{4}}. We will see you at the workshop. Akar Tata, Jaipur, Rajasthan"
+  );
+  assert.equal(BOOKING_CONFIRMATION_BODY.includes("Pune"), false);
+});
+
+test("booking confirmation variables keep first name, vehicle, date, then time", () => {
+  const variables = confirmationTemplateVariables({
+    customer: { name: "Anita Sharma", model: "Nexon", registration: "MH12AB1001", chassis: "MAT1" },
+    date: "2026-12-23",
+    time: "09:30",
+  });
+  assert.deepEqual(variables, ["Anita", "Nexon · MH12AB1001", "2026-12-23", "09:30"]);
+  assert.equal(
+    fillTemplate(BOOKING_CONFIRMATION_BODY, variables),
+    "Hello Anita, your Nexon · MH12AB1001 service is booked for 2026-12-23 at 09:30. We will see you at the workshop. Akar Tata, Jaipur, Rajasthan"
+  );
 });
 
 test("two-hour reminder is two hours before the selected slot", () => {

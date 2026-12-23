@@ -79,7 +79,7 @@ const APP_TEMPLATE_NAMES = [
   "service_due_3_days",
   "service_due_1_day",
   "service_due_today",
-  "booking_confirmed",
+  BOOKING_CONFIRMATION_TEMPLATE,
   "service_booking_2_hour",
   "staff_booking_alert",
   "staff_booking_today",

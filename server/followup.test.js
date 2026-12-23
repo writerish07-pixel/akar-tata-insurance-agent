@@ -141,12 +141,12 @@ test("due templates match Meta names, booking stops later reminders, and the 2-h
     });
     assert.equal(booked.response.status, 200);
     assert.equal(booked.data.confirmation.sent, false);
-    assert.equal(booked.data.confirmation.templateName, "booking_confirmed");
+    assert.equal(booked.data.confirmation.templateName, "booking_confirmed_jaipur");
     const expectedReminderAt = twoHourReminderAt(date, time).toISOString();
     assert.equal(booked.data.followUpReminderAt, expectedReminderAt);
 
     const afterBook = await json(base, `/api/threads/${bookedCustomer.id}`, { token: staffToken });
-    assert.equal(afterBook.data.messages.some((message) => message.templateName === "booking_confirmed"), false);
+    assert.equal(afterBook.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"), false);
     assert.equal(afterBook.data.messages.some((message) => message.templateName === "service_booking_confirmed"), false);
     assert.equal(afterBook.data.customer.booking.followUpReminderAt, expectedReminderAt);
 
@@ -191,9 +191,9 @@ test("due templates match Meta names, booking stops later reminders, and the 2-h
     });
     assert.equal(confirmed.response.status, 200);
     assert.equal(confirmed.data.booking.status, "confirmed");
-    assert.equal(confirmed.data.templateName, "booking_confirmed");
+    assert.equal(confirmed.data.templateName, "booking_confirmed_jaipur");
     const afterConfirm = await json(base, `/api/threads/${bookedCustomer.id}`, { token: staffToken });
-    assert.equal(afterConfirm.data.messages.filter((message) => message.templateName === "booking_confirmed").length, 1);
+    assert.equal(afterConfirm.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
     const arrived = await json(base, `/api/customers/${bookedCustomer.id}/arrival`, {
       method: "POST",
       token: staffToken,

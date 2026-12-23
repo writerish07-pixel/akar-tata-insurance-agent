@@ -124,7 +124,7 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     assert.equal(thread.response.status, 200);
     assert.ok(thread.data.messages.some((message) => /Please book/.test(message.body)));
     assert.equal(
-      thread.data.messages.some((message) => message.templateName === "booking_confirmed"),
+      thread.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"),
       false,
       "customer confirmation should wait until staff reconfirm"
     );
@@ -145,14 +145,17 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     assert.equal(confirmed.data.booking.status, "confirmed");
 
     const afterConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    const confirmation = afterConfirm.data.messages.find((message) => message.templateName === "booking_confirmed");
-    assert.ok(confirmation, "CRM Confirm booking should send booking_confirmed when it was not sent yet");
+    const confirmation = afterConfirm.data.messages.find((message) => message.templateName === "booking_confirmed_jaipur");
+    assert.ok(confirmation, "CRM Confirm booking should send booking_confirmed_jaipur when it was not sent yet");
     assert.equal(confirmation.direction, "out");
     assert.equal(confirmation.status, "recorded");
     assert.match(confirmation.body, /service is booked for/);
+    assert.match(confirmation.body, /Akar Tata, Jaipur, Rajasthan$/);
+    assert.equal(confirmation.body.includes("Pune"), false);
+    assert.equal(afterConfirm.data.messages.some((message) => message.templateName === "booking_confirmed"), false);
     assert.equal(afterConfirm.data.messages.some((message) => /is confirmed for/.test(message.body)), false);
     assert.equal(afterConfirm.data.customer.booking.status, "confirmed");
-    assert.equal(confirmed.data.templateName, "booking_confirmed");
+    assert.equal(confirmed.data.templateName, "booking_confirmed_jaipur");
     assert.equal(confirmed.data.alreadySent, false);
 
     const arrived = await json(base, `/api/customers/${customer.id}/arrival`, {

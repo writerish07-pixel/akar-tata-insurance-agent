@@ -144,7 +144,7 @@ test("admin dashboard shows reminder, confirmation, 2-hour, and read-only bookin
     assert.equal(bookedRow.customerFollowUp, "stopped");
     assert.equal(bookedRow.lastDueTemplate, "service_due_7_day");
     assert.equal(bookedRow.bookingConfirmation.sent, false);
-    assert.equal(bookedRow.bookingConfirmation.templateName, "booking_confirmed");
+    assert.equal(bookedRow.bookingConfirmation.templateName, "booking_confirmed_jaipur");
     assert.equal(bookedRow.twoHourReminder.sent, false);
     assert.equal(bookedRow.twoHourReminder.scheduledAt, twoHourReminderAt(date, time).toISOString());
     assert.equal(bookedRow.booking.arrival, "waiting");
@@ -155,7 +155,7 @@ test("admin dashboard shows reminder, confirmation, 2-hour, and read-only bookin
     assert.equal(afterBook.data.stats.twoHourScheduled, 1);
     assert.equal(afterBook.data.bookings.length, 1);
     assert.ok(afterBook.data.reminderSends.some((item) => item.templateName === "service_due_7_day"));
-    assert.equal(afterBook.data.reminderSends.some((item) => item.templateName === "booking_confirmed"), false);
+    assert.equal(afterBook.data.reminderSends.some((item) => item.templateName === "booking_confirmed_jaipur"), false);
     assert.equal(afterBook.data.reminderSends.some((item) => item.templateName === "service_booking_confirmed"), false);
 
     const staffDashboard = await json(base, "/api/dashboard", { token: staffToken });
@@ -177,10 +177,10 @@ test("admin dashboard shows reminder, confirmation, 2-hour, and read-only bookin
       token: staffToken,
     });
     assert.equal(confirmed.response.status, 200);
-    assert.equal(confirmed.data.templateName, "booking_confirmed");
+    assert.equal(confirmed.data.templateName, "booking_confirmed_jaipur");
     const afterConfirmDash = await json(base, "/api/dashboard?filter=booked", { token: adminToken });
     assert.equal(afterConfirmDash.data.stats.confirmationsSent, 1);
-    assert.ok(afterConfirmDash.data.reminderSends.some((item) => item.templateName === "booking_confirmed"));
+    assert.ok(afterConfirmDash.data.reminderSends.some((item) => item.templateName === "booking_confirmed_jaipur"));
     const arrived = await json(base, `/api/customers/${dueSoon.id}/arrival`, {
       method: "POST",
       token: staffToken,
