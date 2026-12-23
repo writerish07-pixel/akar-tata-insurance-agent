@@ -186,6 +186,9 @@ ensureColumn("bookings", "follow_up_reminder_at", "TEXT");
 ensureColumn("bookings", "follow_up_sent_at", "TEXT");
 ensureColumn("bookings", "confirmation_sent_at", "TEXT");
 ensureColumn("bookings", "confirmation_status", "TEXT");
+ensureColumn("bookings", "assigned_team_number_id", "INTEGER");
+ensureColumn("bookings", "assigned_name", "TEXT");
+ensureColumn("bookings", "assigned_mobile", "TEXT");
 ensureColumn("messages", "template_name", "TEXT");
 ensureColumn("staff_alert_log", "error", "TEXT");
 

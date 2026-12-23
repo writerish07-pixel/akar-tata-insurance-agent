@@ -32,10 +32,11 @@ export async function uploadFile(input) {
 
 function standing(row) {
   if (row.booking) {
-    if (row.booking.arrival === "arrived") return "Arrived";
+    const given = row.booking.assignedName ? `. ${row.booking.assignedName}` : "";
+    if (row.booking.arrival === "arrived") return `Arrived${given}`;
     const booked = `Booked ${slot(row.booking)}`;
-    if (row.booking.status === "confirmed") return `${booked}. Confirmed`;
-    return `${booked}. ${callState(row.booking)}`;
+    if (row.booking.status === "confirmed") return `${booked}. Confirmed${given}`;
+    return `${booked}. ${callState(row.booking)}${given}`;
   }
   if (row.noShow) return "Did not come";
   if (row.mobileBad) return "Wrong number";

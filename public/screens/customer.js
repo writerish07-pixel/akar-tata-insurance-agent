@@ -171,6 +171,7 @@ export function bookingBox(row) {
   const facts = [
     unsent && (canMessage ? "The confirmation WhatsApp has not reached the customer" : "No confirmation WhatsApp, because messages are stopped"),
     booking.transport === "pickup" && "Collect the car from home",
+    booking.assignedName && `Given to ${booking.assignedName}${booking.assignedMobile ? `, ${mobile(booking.assignedMobile)}` : ""}`,
     booking.contactStatus === "contacted" && `The team has called the customer${calledAt ? `, ${calledAt}` : ""}`,
     booking.contactStatus === "not_contacted" && `The team could not reach the customer${calledAt ? `, ${calledAt}` : ""}`,
     !booking.contactStatus && "The team has not marked a call yet",

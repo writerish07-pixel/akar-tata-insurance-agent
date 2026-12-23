@@ -3,6 +3,17 @@ import { $, actions, api, busy, date, html, mobile, number, plural, put, sendSta
 
 const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
 
+function tat(ms) {
+  if (ms == null) return "—";
+  const minutes = Math.max(0, Math.round(ms / 60000));
+  if (minutes < 60) return `${minutes} min`;
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours < 48) return rest ? `${hours} h ${rest} min` : `${hours} h`;
+  const days = Math.floor(hours / 24);
+  return `${days} d ${hours % 24} h`;
+}
+
 function columns(series, key, label) {
   const width = 640;
   const height = 200;
@@ -78,6 +89,13 @@ export function mount(root) {
         ${[["reminders", "Reminders"], ["bookings", "Bookings"]].map(([name, label]) => html`<div class="chart"><h3>${label} each day</h3>${report.series.some((row) => row[name]) ? columns(report.series, name, label) : html`<p class="empty">None in this period.</p>`}</div>`)}
       </section>
       <details class="section"><summary class="strong">Daily numbers as a table</summary><div class="scroll"><table><thead><tr><th>Day</th><th class="num">Reminders</th><th class="num">Bookings</th></tr></thead><tbody>${[...report.series].reverse().map((row) => html`<tr><th scope="row">${date(row.date)}</th><td class="num">${row.reminders}</td><td class="num">${row.bookings}</td></tr>`)}</tbody></table></div></details>
+      <section class="section"><h2>CRE performance</h2>
+        <p class="soft">Call TAT is the time from the booking WhatsApp to that CRE marking the call. Confirm TAT is the time from that WhatsApp to confirmation, when those times exist.</p>
+        ${report.cre.length ? html`<div class="scroll"><table><thead><tr><th>CRE</th><th class="num">Assigned</th><th class="num">Connected</th><th class="num">Could not reach</th><th class="num">Not marked</th><th class="num">Confirmed</th><th class="num">Came in</th><th class="num">Did not come</th><th class="num">Cancelled</th></tr></thead><tbody>${report.cre.map((row) => html`<tr><th scope="row">${row.name || mobile(row.mobile)}<br><span class="small soft" style="font-weight:400">${mobile(row.mobile)}</span></th><td class="num">${row.assigned}</td><td class="num">${row.connected}</td><td class="num">${row.couldNotReach}</td><td class="num">${row.notMarked}</td><td class="num">${row.confirmed}</td><td class="num">${row.arrived}</td><td class="num">${row.noShow}</td><td class="num">${row.cancelled}</td></tr>`)}</tbody></table></div>
+        <h3 style="margin-top:18px">Rates and turnaround</h3>
+        <div class="scroll"><table><thead><tr><th>CRE</th><th class="num">Connected</th><th class="num">Confirmed</th><th class="num">Show-up</th><th class="num">Call TAT</th><th class="num">Confirm TAT</th></tr></thead><tbody>${report.cre.map((row) => html`<tr><th scope="row">${row.name || mobile(row.mobile)}</th><td class="num">${row.connectedRate}%</td><td class="num">${row.confirmedRate}%</td><td class="num">${row.showUpRate}%</td><td class="num">${tat(row.avgCallTatMs)}</td><td class="num">${tat(row.avgConfirmTatMs)}</td></tr>`)}</tbody></table></div>` : html`<p class="soft">No bookings were given to a CRE in this period.</p>`}
+        ${report.creLeads.length ? html`<h3 style="margin-top:18px">Lead turnaround</h3><div class="scroll"><table><thead><tr><th>Customer</th><th>CRE</th><th>Call</th><th>Confirmation</th><th>Visit</th><th class="num">Call TAT</th><th class="num">Confirm TAT</th></tr></thead><tbody>${report.creLeads.map((row) => html`<tr><th scope="row">${row.name}</th><td>${row.creName || mobile(row.creMobile)}</td><td>${row.contactStatus === "contacted" ? "Called" : row.contactStatus === "not_contacted" ? "Could not reach" : "Not marked"}</td><td>${row.confirmedAt ? "Confirmed" : "Not confirmed"}</td><td>${row.arrival === "arrived" ? "Came in" : row.arrival === "not_arrived" ? "Did not come" : "Waiting"}</td><td class="num">${tat(row.callTatMs)}</td><td class="num">${tat(row.confirmTatMs)}</td></tr>`)}</tbody></table></div>` : ""}
+      </section>
       <section class="section steps">
         <div><h2>Calls</h2>${report.people.length ? html`<table><thead><tr><th>Who</th><th class="num">Calls</th><th class="num">Booked</th></tr></thead><tbody>${report.people.map((row) => html`<tr><th scope="row">${row.name}</th><td class="num">${row.calls}</td><td class="num">${row.booked}</td></tr>`)}</tbody></table><dl class="facts" style="margin-top:12px">${report.calls.map((row) => html`<dt>${row.label}</dt><dd>${row.n}</dd>`)}</dl>` : html`<p class="soft">No calls saved in this period. Staff save them from Today.</p>`}</div>
         <div><h2>Messages by type</h2>${report.templates.length ? html`<div class="scroll"><table><thead><tr><th>Message</th><th class="num">Sent</th><th class="num">Read</th><th class="num">Failed</th></tr></thead><tbody>${report.templates.map((row) => html`<tr><th scope="row">${templateLabel(row.name)}</th><td class="num">${row.sent}</td><td class="num">${row.read}</td><td class="num ${row.failed ? "urgent strong" : ""}">${row.failed}</td></tr>`)}</tbody></table></div>` : html`<p class="soft">None in this period.</p>`}</div>

@@ -55,6 +55,7 @@ import {
   markStaffContact,
   noShowBookingFor,
   processStaffAlerts,
+  repairBookingAssignments,
   setTestNow,
   updateTeamNumber,
 } from "./staff-alerts.js";
@@ -225,6 +226,9 @@ function publicBooking(booking) {
     confirmedAt: booking.confirmed_at || "",
     contactStatus: booking.contact_status || "",
     contactedAt: booking.contacted_at || "",
+    assignedName: booking.assigned_name || "",
+    assignedMobile: booking.assigned_mobile || "",
+    assignedTeamNumberId: booking.assigned_team_number_id || null,
     transport: booking.transport || "drive",
     closed: !isActiveBooking(booking),
     followUpReminderAt: booking.follow_up_reminder_at || "",
@@ -2273,6 +2277,7 @@ seedWorkshop();
 closeFinishedVisits();
 repairFollowUpTimes();
 repairStaffConfirmations();
+repairBookingAssignments();
 repairMobiles();
 // A restart in the middle of a campaign: pressing Send again reaches only the customers who were missed.
 db.prepare("UPDATE campaigns SET status = 'stopped' WHERE status = 'sending'").run();

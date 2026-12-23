@@ -369,6 +369,117 @@ export function createDesk(app) {
     };
   }
 
+  function msBetween(from, to) {
+    const start = Date.parse(from);
+    const end = Date.parse(to);
+    if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null;
+    return end - start;
+  }
+
+  function averageMs(values) {
+    const known = values.filter((value) => value != null);
+    if (!known.length) return null;
+    return Math.round(known.reduce((sum, value) => sum + value, 0) / known.length);
+  }
+
+  function crePerformance(ownerId, first) {
+    const rows = db
+      .prepare(
+        `SELECT b.*, c.name AS customer_name
+         FROM bookings b JOIN customers c ON c.id = b.customer_id
+         WHERE c.owner_id = ? AND b.status != 'moved'
+           AND date(b.created_at, '+330 minutes') >= ?
+           AND (b.assigned_name != '' OR b.assigned_mobile != '')
+         ORDER BY b.id DESC`
+      )
+      .all(ownerId, first);
+    const groups = new Map();
+    const leads = [];
+    for (const booking of rows) {
+      const alertAt =
+        db
+          .prepare(
+            `SELECT created_at FROM staff_alert_log
+             WHERE booking_id = ? AND kind = 'booking' AND status IN ('sent', 'recorded')
+             ORDER BY id LIMIT 1`
+          )
+          .get(booking.id)?.created_at || "";
+      const callTatMs = booking.contacted_at && alertAt ? msBetween(alertAt, booking.contacted_at) : null;
+      const confirmAt = booking.confirmation_sent_at || booking.confirmed_at || "";
+      const confirmTatMs = confirmAt && alertAt ? msBetween(alertAt, confirmAt) : null;
+      const key = `${booking.assigned_team_number_id || ""}:${booking.assigned_mobile || booking.assigned_name}`;
+      if (!groups.has(key)) {
+        groups.set(key, {
+          name: booking.assigned_name || "",
+          mobile: booking.assigned_mobile || "",
+          assigned: 0,
+          connected: 0,
+          couldNotReach: 0,
+          notMarked: 0,
+          confirmed: 0,
+          arrived: 0,
+          noShow: 0,
+          cancelled: 0,
+          callTats: [],
+          confirmTats: [],
+        });
+      }
+      const group = groups.get(key);
+      group.assigned += 1;
+      if (booking.contact_status === "contacted") group.connected += 1;
+      else if (booking.contact_status === "not_contacted") group.couldNotReach += 1;
+      else group.notMarked += 1;
+      if (booking.status === "confirmed" || booking.confirmed_at) group.confirmed += 1;
+      if (booking.arrival === "arrived") group.arrived += 1;
+      if (booking.arrival === "not_arrived") group.noShow += 1;
+      if (booking.status === "cancelled") group.cancelled += 1;
+      group.callTats.push(callTatMs);
+      group.confirmTats.push(confirmTatMs);
+      leads.push({
+        bookingId: booking.id,
+        customerId: booking.customer_id,
+        name: booking.customer_name,
+        creName: booking.assigned_name || "",
+        creMobile: booking.assigned_mobile || "",
+        slotDate: booking.slot_date,
+        slotTime: booking.slot_time,
+        alertAt,
+        contactedAt: booking.contacted_at || "",
+        confirmedAt: confirmAt,
+        contactStatus: booking.contact_status || "",
+        arrival: booking.arrival || "waiting",
+        status: booking.status,
+        callTatMs,
+        confirmTatMs,
+      });
+    }
+    return {
+      people: [...groups.values()]
+        .map((group) => {
+          const markedVisits = group.arrived + group.noShow;
+          return {
+            name: group.name,
+            mobile: group.mobile,
+            assigned: group.assigned,
+            connected: group.connected,
+            couldNotReach: group.couldNotReach,
+            notMarked: group.notMarked,
+            confirmed: group.confirmed,
+            arrived: group.arrived,
+            noShow: group.noShow,
+            cancelled: group.cancelled,
+            connectedRate: group.assigned ? Math.round((group.connected / group.assigned) * 100) : 0,
+            confirmedRate: group.assigned ? Math.round((group.confirmed / group.assigned) * 100) : 0,
+            showUpRate: markedVisits ? Math.round((group.arrived / markedVisits) * 100) : 0,
+            avgCallTatMs: averageMs(group.callTats),
+            avgConfirmTatMs: averageMs(group.confirmTats),
+          };
+        })
+        .sort((a, b) => b.assigned - a.assigned || a.name.localeCompare(b.name)),
+      leads: leads.slice(0, 40),
+    };
+  }
+
   function reports(ownerId, params) {
     const days = [7, 30, 90].includes(Number(params.get("days"))) ? Number(params.get("days")) : 30;
     const today = todayIso();
@@ -424,6 +535,7 @@ export function createDesk(app) {
          WHERE ${mine} AND ${day("created_at")} >= ? GROUP BY 1 ORDER BY 2 DESC`
       )
       .all(...range);
+    const cre = crePerformance(ownerId, first);
     const sentByDay = group(
       Object.values(
         reminders
@@ -453,6 +565,8 @@ export function createDesk(app) {
       templates,
       calls: calls.map((row) => ({ result: row.result, label: CALL_RESULTS[row.result] || row.result, n: row.n })),
       people,
+      cre: cre.people,
+      creLeads: cre.leads,
       now: {
         customers: items.length,
         overdue: items.filter((item) => item.status === "overdue").length,

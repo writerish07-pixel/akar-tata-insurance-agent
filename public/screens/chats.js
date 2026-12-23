@@ -35,7 +35,7 @@ export function mount(root, { arg, user, onCounts }) {
             (chat) => html`<li><button type="button" data-do="open" data-id="${chat.id}" ${chat.id === state.id ? html`aria-current="true"` : ""}>
               <span class="row between" style="flex-wrap:nowrap"><strong class="clip">${chat.name}</strong><span class="small soft" style="flex:none">${stampDate(chat.lastAt) === stampDate(Date.now()) ? stampTime(chat.lastAt) : stampDate(chat.lastAt, { short: true })}</span></span>
               <span class="clip ${chat.unread ? "strong" : ""}">${chat.lastDir === "out" ? "You: " : ""}${chat.preview}</span>
-              <span class="small ${chat.waiting && !chat.assignedTo ? "urgent strong" : "soft"}">${[chat.waiting && "Waiting for a reply", chat.assignedTo === user.id ? "Yours" : chat.assignedName || (chat.waiting && "nobody assigned"), chat.booking && (chat.booking.status === "confirmed" ? "Booking confirmed" : callState(chat.booking))].filter(Boolean).join(", ") || chat.registration}</span>
+              <span class="small ${chat.waiting && !chat.assignedTo ? "urgent strong" : "soft"}">${[chat.waiting && "Waiting for a reply", chat.assignedTo === user.id ? "Yours" : chat.assignedName || (chat.waiting && "nobody assigned"), chat.booking && (chat.booking.status === "confirmed" ? "Booking confirmed" : callState(chat.booking)), chat.booking?.assignedName].filter(Boolean).join(", ") || chat.registration}</span>
             </button></li>`
           )
         : html`<li class="empty" style="padding-inline:16px">${state.q ? "Nobody matches." : state.view === "waiting" ? "Nobody is waiting for a reply." : "No chats here."}</li>`

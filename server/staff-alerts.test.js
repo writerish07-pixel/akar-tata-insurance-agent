@@ -238,12 +238,15 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
 
     let log = alertLog(dbPath);
     const bookingAlerts = log.filter((row) => row.kind === "booking");
-    assert.equal(bookingAlerts.length, 2);
+    assert.equal(bookingAlerts.length, 1);
     assert.equal(bookingAlerts[0].template_name, "service_booking_confirmed");
     assert.equal(bookingAlerts[0].status, "recorded");
     assert.match(bookingAlerts[0].body, /Hello team, a customer booked a service slot/);
     assert.match(bookingAlerts[0].body, /\/staff\/contact\//);
     assert.equal(bookingAlerts.every((row) => row.status === "recorded"), true);
+    const assigned = await json(base, `/api/customers/${customer.id}`, { token: staffToken });
+    assert.ok(assigned.data.customer.booking.assignedName);
+    assert.equal(assigned.data.customer.booking.assignedMobile, bookingAlerts[0].mobile);
 
     const contactToken = tokenFromUrl(bookingAlerts[0].staff_url, "/staff/contact");
     assert.ok(contactToken);
@@ -319,7 +322,8 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     await json(base, "/api/dev/staff-alerts", { method: "POST" });
     log = alertLog(dbPath);
     const todayAlerts = log.filter((row) => row.kind === "today");
-    assert.equal(todayAlerts.length, 2);
+    assert.equal(todayAlerts.length, 1);
+    assert.equal(todayAlerts[0].mobile, bookingAlerts[0].mobile);
     assert.equal(todayAlerts[0].template_name, "staff_booking_today");
     assert.match(todayAlerts[0].body, /must arrive today/);
     assert.match(todayAlerts[0].body, /\/staff\/arrival\//);
@@ -337,7 +341,8 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     await json(base, "/api/dev/staff-alerts", { method: "POST" });
     log = alertLog(dbPath);
     const showupAlerts = log.filter((row) => row.kind === "showup");
-    assert.equal(showupAlerts.length, 2);
+    assert.equal(showupAlerts.length, 1);
+    assert.equal(showupAlerts[0].mobile, bookingAlerts[0].mobile);
     assert.equal(showupAlerts[0].template_name, "staff_booking_showup");
     assert.match(showupAlerts[0].body, /has passed/);
 
@@ -520,7 +525,7 @@ test("booking still succeeds when no team numbers are saved", async () => {
   }
 });
 
-test("live booking sends service_booking_confirmed to every saved team number", async () => {
+test("live booking sends service_booking_confirmed to one saved team number", async () => {
   const mock = await startMockBotspace();
   const { child, base, dbPath } = await startDesk({
     BOTSPACE_API_KEY: "test-key",
@@ -557,23 +562,20 @@ test("live booking sends service_booking_confirmed to every saved team number", 
     assert.equal(booked.response.status, 200);
 
     const staffSends = mock.received.filter((item) => item.body && item.body.templateId === "service_booking_confirmed");
-    assert.equal(staffSends.length, 2);
+    assert.equal(staffSends.length, 1);
     assert.equal(mock.received.some((item) => item.body && item.body.templateId === "staff_booking_alert"), false);
     assert.equal(mock.received.some((item) => item.body && item.body.templateId === "booking_confirmed_jaipur"), false);
-    assert.deepEqual(
-      staffSends.map((item) => item.body.phone).sort(),
-      ["+918890589911", "+919000000199"]
-    );
+    assert.ok(["+918890589911", "+919000000199"].includes(staffSends[0].body.phone));
     assert.equal(staffSends[0].body.variables.length, 6);
     assert.match(staffSends[0].body.variables[5], /\/staff\/contact\//);
 
     const log = alertLog(dbPath).filter((row) => row.kind === "booking");
-    assert.equal(log.length, 2);
+    assert.equal(log.length, 1);
     assert.equal(log.every((row) => row.template_name === "service_booking_confirmed"), true);
     assert.equal(log.every((row) => row.status === "sent"), true);
 
     const after = await json(base, "/api/dashboard", { token: adminToken });
-    assert.equal(after.data.stats.staffAlertsSent, 2);
+    assert.equal(after.data.stats.staffAlertsSent, 1);
     assert.equal(after.data.stats.staffAlertsFailed, 0);
     assert.equal(after.data.staffAlertSends.every((item) => item.status === "sent"), true);
   } finally {
@@ -660,7 +662,7 @@ test("failed staff booking WhatsApp is recorded and retried", async () => {
   }
 });
 
-test("desk staff book sends service_booking_confirmed to every saved team number", async () => {
+test("desk staff book sends service_booking_confirmed to one saved team number", async () => {
   const mock = await startMockBotspace();
   const { child, base, dbPath } = await startDesk({
     BOTSPACE_API_KEY: "test-key",
@@ -698,12 +700,9 @@ test("desk staff book sends service_booking_confirmed to every saved team number
     assert.equal(booked.response.status, 200);
 
     const staffSends = mock.received.filter((item) => item.body && item.body.templateId === "service_booking_confirmed");
-    assert.equal(staffSends.length, 2);
+    assert.equal(staffSends.length, 1);
     assert.equal(mock.received.some((item) => item.body && item.body.templateId === "staff_booking_alert"), false);
-    assert.deepEqual(
-      staffSends.map((item) => item.body.phone).sort(),
-      ["+918890589911", "+919000000199"]
-    );
+    assert.ok(["+918890589911", "+919000000199"].includes(staffSends[0].body.phone));
     assert.equal(staffSends[0].body.variables.length, 6);
     assert.match(staffSends[0].body.variables[5], /\/staff\/contact\//);
     assert.equal(staffSends.some((item) => item.body.phone === `+91${String(customer.mobile).replace(/\D/g, "").slice(-10)}`), false);
@@ -713,7 +712,7 @@ test("desk staff book sends service_booking_confirmed to every saved team number
     assert.equal(customerConfirm[0].body.phone, `+91${customer.mobile}`);
 
     const log = alertLog(dbPath).filter((row) => row.kind === "booking");
-    assert.equal(log.length, 2);
+    assert.equal(log.length, 1);
     assert.equal(log.every((row) => row.template_name === "service_booking_confirmed"), true);
     assert.equal(log.every((row) => row.status === "sent"), true);
 
@@ -723,6 +722,82 @@ test("desk staff book sends service_booking_confirmed to every saved team number
   } finally {
     child.kill("SIGTERM");
     mock.server.close();
+  }
+});
+
+test("each booking goes to one CRE, both saved numbers get used, and CRE stats include TAT", async () => {
+  const { child, base, dbPath } = await startDesk();
+  try {
+    const login = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "desk-admin", password: "local-test-pass" },
+    });
+    const adminToken = login.data.token;
+    await json(base, "/api/team-numbers", {
+      method: "POST",
+      token: adminToken,
+      body: { name: "cre", mobile: "8890589911" },
+    });
+    await json(base, "/api/team-numbers", {
+      method: "POST",
+      token: adminToken,
+      body: { name: "Floor lead", mobile: "9000000199" },
+    });
+    const dashboard = await json(base, "/api/dashboard", { token: adminToken });
+    const customers = dashboard.data.customers.filter((row) => row.mobile).slice(0, 2);
+    assert.equal(customers.length, 2);
+
+    const booked = [];
+    for (const [index, customer] of customers.entries()) {
+      const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });
+      const slots = await json(base, `/api/book/${preview.data.token}`);
+      const result = await json(base, `/api/book/${preview.data.token}`, {
+        method: "POST",
+        body: { date: slots.data.slots.days[0], time: slots.data.slots.times[index] || slots.data.slots.times[0] },
+      });
+      assert.equal(result.response.status, 200);
+      const row = await json(base, `/api/customers/${customer.id}`, { token: adminToken });
+      booked.push({ customer, booking: row.data.customer.booking });
+    }
+
+    const mobiles = booked.map((row) => row.booking.assignedMobile).sort();
+    assert.deepEqual(mobiles, ["8890589911", "9000000199"].map((value) => `91${value}`).sort());
+    assert.equal(new Set(booked.map((row) => row.booking.assignedName)).size, 2);
+    const log = alertLog(dbPath).filter((row) => row.kind === "booking");
+    assert.equal(log.length, 2);
+    assert.equal(new Set(log.map((row) => row.mobile)).size, 2);
+
+    const first = booked[0];
+    const contactToken = tokenFromUrl(log.find((row) => row.customer_id === first.customer.id).staff_url, "/staff/contact");
+    await json(base, `/api/staff/contact/${contactToken}`, { method: "POST", body: { mark: "contacted" } });
+    const confirmed = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
+    assert.equal(confirmed.response.status, 200);
+    await json(base, `/api/customers/${first.customer.id}/arrival`, {
+      method: "POST",
+      token: adminToken,
+      body: { arrival: "arrived" },
+    });
+
+    const reports = await json(base, "/api/reports?days=7", { token: adminToken });
+    assert.equal(reports.response.status, 200);
+    assert.equal(reports.data.cre.length, 2);
+    assert.equal(reports.data.cre.every((row) => row.assigned === 1), true);
+    const firstCre = reports.data.cre.find((row) => row.mobile === first.booking.assignedMobile);
+    assert.equal(firstCre.connected, 1);
+    assert.equal(firstCre.confirmed, 1);
+    assert.equal(firstCre.arrived, 1);
+    assert.equal(firstCre.connectedRate, 100);
+    assert.equal(firstCre.showUpRate, 100);
+    assert.ok(firstCre.avgCallTatMs >= 0);
+    assert.ok(firstCre.avgConfirmTatMs >= 0);
+    const lead = reports.data.creLeads.find((row) => row.customerId === first.customer.id);
+    assert.ok(lead.alertAt);
+    assert.ok(lead.contactedAt);
+    assert.ok(lead.confirmedAt);
+    assert.ok(lead.callTatMs >= 0);
+    assert.ok(lead.confirmTatMs >= 0);
+  } finally {
+    child.kill("SIGTERM");
   }
 });
 
