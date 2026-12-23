@@ -22,8 +22,8 @@ function reason(row, queue) {
     return { why: `Due in at ${time(row.booking.time)}`, sub: row.booking.transport === "pickup" ? "Collect from home" : "Not here yet", act: "arrived", label: "Mark arrived", main: true };
   }
   if (show === "call") {
-    const last = row.lastCall ? `${row.lastCall.label}, ${stampDate(row.lastCall.at, { short: true })}` : row.lastDueSentAt ? `Last reminder ${stampDate(row.lastDueSentAt, { short: true })}` : "No reminder sent yet";
-    const why = row.callbackDue ? "Asked for a call today" : row.noShow ? `Did not come ${nearDate(row.noShow.date)}` : due(row);
+    const last = row.unmarkedVisit && !row.callbackDue ? `Booked ${slot(row.unmarkedVisit)}` : row.lastCall ? `${row.lastCall.label}, ${stampDate(row.lastCall.at, { short: true })}` : row.lastDueSentAt ? `Last reminder ${stampDate(row.lastDueSentAt, { short: true })}` : "No reminder sent yet";
+    const why = row.callbackDue ? "Asked for a call today" : row.noShow ? `Did not come ${nearDate(row.noShow.date)}` : row.unmarkedVisit ? "Did they come?" : due(row);
     return { why: row.callbackDue && row.lastCall?.result === "no_answer" ? "Try calling again" : why, sub: last, act: "call", label: "Call", tone: "urgent" };
   }
   if (show === "failed") return { why: `${row.sendProblem.templateName ? templateLabel(row.sendProblem.templateName) : "Reply"} not delivered`, sub: row.sendProblem.error, act: "problem", label: "See problem", tone: "urgent" };
@@ -53,6 +53,7 @@ export function mount(root, { arg, user, onCounts }) {
         <button type="button" class="pri" data-do="add">Add customer</button></div>
       </div>
       <div class="queues" role="group" aria-label="Work lists"></div>
+      <div data-team></div>
       <div class="split"><section aria-label="Work list" aria-live="polite"><p class="loading">Loading…</p></section><aside class="panel idle" aria-label="Chosen customer">${panelHint}</aside></div>`
   );
   const list = $("section", root);
@@ -72,6 +73,12 @@ export function mount(root, { arg, user, onCounts }) {
     put(
       $(".queues", root),
       QUEUES.map(([key, label]) => html`<button type="button" data-do="queue" data-queue="${key}" aria-pressed="${String(!state.q && state.queue === key)}"><strong>${data.counts[key]}</strong><span>${label}</span></button>`)
+    );
+    put(
+      $("[data-team]", root),
+      data.teamFailed.length
+        ? html`<div class="memo" style="margin:18px 0"><strong>The team did not get the WhatsApp about ${plural(data.teamFailed.length, "booking")}. Tell them yourself.</strong><div class="row" style="gap:0 20px">${data.teamFailed.slice(0, 5).map((row) => html`<span><button type="button" class="link" data-do="open" data-id="${row.id}">${row.name}</button>, ${slot(row)}</span>`)}</div></div>`
+        : ""
     );
     const empty = !data.customers
       ? html`<p class="empty">There are no customers yet. <a href="#customers">Upload your customer list</a> to begin.</p>`

@@ -53,7 +53,12 @@ The desk also works on a phone. Who can open what: [`CRM-ACCESS.md`](CRM-ACCESS.
 - All times are India time. Automatic reminders go out between 9 am and 8 pm (**Settings → Reminders**).
 - Each booking time takes 3 cars and Sunday is closed until changed in **Settings → Booking times**.
 - A visit marked **Arrived** is closed the next day. The next service is then counted from that visit.
-- A customer who replies STOP gets no more reminders until they reply START or staff turn them back on.
+- A customer who replies STOP gets no more reminders, booking confirmations or 2-hour messages until they reply START or staff turn them back on.
+- A visit nobody marks is closed two days after the booked day, and reminders start again. It stays on the call list as "Did they come?" and can still be marked.
+- A reminder missed on its day (7, 3, 1 or 0 days before) goes out the next day.
+- **Did not come** sends the reminder again, and says so if it could not.
+- If the confirmation WhatsApp fails, **Send confirmation WhatsApp** on the booking tries again.
+- Team links stop working 30 days after the booked day. A customer booking link works for at least six months after it was sent.
 - A failed reminder is tried again a few times, then listed under **Messages that failed**.
 - Customers who are due soon but not at 7, 3, 1 or 0 days can only be reached by a campaign if an approved template is named in **Settings → Reminders**.
 

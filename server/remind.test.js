@@ -137,6 +137,7 @@ test("manual Remind reports skip reasons and sends the overdue today template", 
     const staffRemind = await json(base, `/api/customers/${byChassis.MATDUE0B.id}/remind`, {
       method: "POST",
       token: staffLogin.data.token,
+      body: { again: true },
     });
     assert.equal(staffRemind.response.status, 200);
     assert.equal(staffRemind.data.result.ok, true);

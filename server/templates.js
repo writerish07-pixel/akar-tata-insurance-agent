@@ -19,6 +19,11 @@ export function dueTemplateName(daysUntilDue) {
   return DUE_TEMPLATE_BY_DAYS[daysUntilDue] || "";
 }
 
+// The day after a step. Used when the app was off, or sending failed, on the exact day.
+export function missedTemplateName(daysUntilDue) {
+  return daysUntilDue == null ? "" : dueTemplateName(daysUntilDue + 1);
+}
+
 // dueSoon and overdue are optional approved template names saved in Settings.
 export function manualDueTemplateName(daysUntilDue, { dueSoon = "", overdue = "" } = {}) {
   if (daysUntilDue == null) return "";
@@ -32,6 +37,7 @@ export function reminderSkipMessage(reason, daysUntilDue) {
   if (reason === "opted-out") return "This customer asked not to get WhatsApp messages. Call them instead.";
   if (reason === "wrong-number") return "This number was marked wrong. Correct it before sending.";
   if (reason === "sample") return "This is a sample customer. No real WhatsApp was sent.";
+  if (reason === "sent-today") return "This customer already got a reminder today.";
   if (reason === "sending") return "A reminder to this customer is already being sent.";
   if (reason === "recently-sent") return "This customer got a reminder in the last 3 days.";
   if (reason === "retry-later") return "The last try failed. The app will try again later.";

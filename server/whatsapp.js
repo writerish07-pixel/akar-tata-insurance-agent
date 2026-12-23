@@ -42,6 +42,7 @@ export function whatsappStatus() {
 function digits(mobile) {
   const value = String(mobile || "").replace(/\D/g, "");
   if (value.length === 10) return `91${value}`;
+  if (value.length === 11 && value.startsWith("0")) return `91${value.slice(1)}`;
   return value;
 }
 

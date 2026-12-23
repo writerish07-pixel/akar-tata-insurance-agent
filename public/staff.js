@@ -16,8 +16,8 @@ function draw(page) {
     root,
     html`<header><strong>${page.dealership}</strong><h1>${kind === "arrival" ? "Has the customer come?" : "Call the customer"}</h1></header>
       <div><section><h2>${customer.name}</h2><p>${customer.vehicle}</p><p class="strong" style="font-size:20px;margin-top:8px">${capital(slot(booking))}</p></section>
-        ${customer.mobile ? html`<a class="${kind === "contact" && !closed && booking.contactStatus !== "contacted" ? "pri" : "sec"} wide" href="${telLink(customer.mobile)}">Call ${mobile(customer.mobile)}</a>` : html`<p>No mobile number is saved.</p>`}
-        <dl class="facts"><dt>Booking</dt><dd>${{ confirmed: "Confirmed", booked: "Not confirmed yet", completed: "Visit finished", cancelled: "Cancelled", moved: "Moved to another time", lapsed: "Closed" }[booking.status] || booking.status}</dd><dt>Call</dt><dd>${CONTACT[booking.contactStatus] || "Not marked yet"}</dd><dt>Visit</dt><dd>${ARRIVAL[booking.arrival]}</dd></dl>
+        ${customer.mobile || closed ? customer.mobile && html`<a class="${kind === "contact" && !closed && booking.contactStatus !== "contacted" ? "pri" : "sec"} wide" href="${telLink(customer.mobile)}">Call ${mobile(customer.mobile)}</a>` : html`<p>No mobile number is saved.</p>`}
+        <dl class="facts"><dt>Booking</dt><dd>${{ confirmed: "Confirmed", booked: "Not confirmed yet", completed: "Visit finished", cancelled: "Cancelled", moved: "Moved to another time", lapsed: "Never marked" }[booking.status] || booking.status}</dd><dt>Call</dt><dd>${CONTACT[booking.contactStatus] || "Not marked yet"}</dd><dt>Visit</dt><dd>${ARRIVAL[booking.arrival]}</dd></dl>
         ${closed ? html`<p class="memo">This booking is closed. Nothing more to mark here.</p>` : kind === "arrival"
           ? html`<div style="display:grid;gap:10px">${button("arrival", "arrived", "Arrived", true)}${button("arrival", "not_arrived", "Did not come")}</div>`
           : html`<div style="display:grid;gap:10px"><h3>After the call</h3><div class="two">${button("contact", "contacted", "I called them")}${button("contact", "not_contacted", "Could not reach")}</div></div>`}
