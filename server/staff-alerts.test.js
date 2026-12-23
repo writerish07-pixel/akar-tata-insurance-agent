@@ -285,11 +285,8 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     });
     assert.equal(changed.data.booking.contactStatus, "not_contacted");
     assert.equal(changed.data.confirmation.canSend, false);
-    const blocked = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
-      method: "POST",
-      token: staffToken,
-    });
-    assert.equal(blocked.response.status, 409);
+    const blockedSend = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
+    assert.equal(blockedSend.response.status, 409);
 
     const calledAgain = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
@@ -780,6 +777,19 @@ test("each booking goes to one CRE, both saved numbers get used, and CRE stats i
 
     const reports = await json(base, "/api/reports?days=7", { token: adminToken });
     assert.equal(reports.response.status, 200);
+    await json(base, "/api/users", {
+      method: "POST",
+      token: adminToken,
+      body: { userId: "crm-stats", password: "staff-pass", role: "user" },
+    });
+    const crmLogin = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "crm-stats", password: "staff-pass" },
+    });
+    const crmStats = await json(base, "/api/cre-stats?days=7", { token: crmLogin.data.token });
+    assert.equal(crmStats.response.status, 200);
+    assert.equal(crmStats.data.cre.length, 2);
+    assert.equal((await json(base, "/api/reports?days=7", { token: crmLogin.data.token })).response.status, 403);
     assert.equal(reports.data.cre.length, 2);
     assert.equal(reports.data.cre.every((row) => row.assigned === 1), true);
     const firstCre = reports.data.cre.find((row) => row.mobile === first.booking.assignedMobile);

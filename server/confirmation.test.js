@@ -132,21 +132,23 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
     const chatBefore = chatsBefore.data.chats.find((row) => row.id === customer.id);
     assert.equal(chatBefore.booking.contactStatus, "");
     assert.equal(chatBefore.booking.status, "booked");
-    const tooSoon = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
-      method: "POST",
-      token: staffToken,
-    });
-    assert.equal(tooSoon.response.status, 409);
-    assert.match(tooSoon.data.error, /called the customer/);
-
     const booking = bookingRow(dbPath, customer.id);
     assert.ok(booking.contact_token);
     const contactToken = booking.contact_token;
 
     const blankPage = await json(base, `/api/staff/contact/${contactToken}`);
     assert.equal(blankPage.data.confirmation.canSend, false);
+    assert.equal(blankPage.data.confirmation.canConfirm, true);
     const blankSend = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
     assert.equal(blankSend.response.status, 409);
+    const creConfirm = await json(base, `/api/staff/contact/${contactToken}/confirm`, { method: "POST" });
+    assert.equal(creConfirm.response.status, 200);
+    assert.equal(creConfirm.data.booking.status, "confirmed");
+    assert.equal(creConfirm.data.confirmation.canSend, false);
+    assert.equal(creConfirm.data.confirmation.canConfirm, false);
+    const afterCreConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
+    assert.equal(afterCreConfirm.data.customer.booking.status, "confirmed");
+    assert.equal(afterCreConfirm.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"), false);
 
     const notContacted = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
@@ -164,12 +166,12 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
       body: { mark: "contacted" },
     });
     assert.equal(contacted.response.status, 200);
-    assert.equal(contacted.data.booking.status, "booked");
+    assert.equal(contacted.data.booking.status, "confirmed");
     assert.equal(contacted.data.confirmation.canSend, true);
     const afterCall = await json(base, `/api/customers/${customer.id}`, { token: staffToken });
     assert.equal(afterCall.data.customer.booking.contactStatus, "contacted");
     assert.ok(afterCall.data.customer.booking.contactedAt);
-    assert.equal(afterCall.data.customer.booking.status, "booked");
+    assert.equal(afterCall.data.customer.booking.status, "confirmed");
     const chatsCalled = await json(base, "/api/chats?view=all", { token: staffToken });
     const chatCalled = chatsCalled.data.chats.find((row) => row.id === customer.id);
     assert.equal(chatCalled.booking.contactStatus, "contacted");

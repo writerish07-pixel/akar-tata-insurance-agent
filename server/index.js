@@ -749,6 +749,19 @@ function repairStaffConfirmations() {
   for (const booking of rows) markBookingConfirmed(booking.id, booking.confirmation_sent_at);
 }
 
+function confirmStaffBooking(token) {
+  const booking = staffBookingByContactToken(token);
+  if (!booking) return { error: "This staff link is not valid", status: 404 };
+  const page = getStaffPage("contact", token);
+  if (!isActiveBooking(booking) || booking.arrival === "arrived" || booking.arrival === "not_arrived") {
+    return { error: "This booking is closed", status: 409, page };
+  }
+  if (booking.status === "confirmed") return { ok: true, alreadyConfirmed: true, page };
+  if (booking.status !== "booked") return { error: "This booking cannot be confirmed", status: 409, page };
+  markBookingConfirmed(booking.id);
+  return { ok: true, page: getStaffPage("contact", token) };
+}
+
 async function sendStaffContactConfirmation(token) {
   const booking = staffBookingByContactToken(token);
   if (!booking) return { error: "This staff link is not valid", status: 404 };
@@ -1440,6 +1453,17 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  const staffConfirmApi = pathname.match(/^\/api\/staff\/contact\/([a-f0-9]+)\/confirm$/);
+  if (staffConfirmApi && req.method === "POST") {
+    const result = confirmStaffBooking(staffConfirmApi[1]);
+    if (result.error) {
+      send(res, result.status || 400, { error: result.error, page: result.page });
+      return;
+    }
+    send(res, 200, result.page);
+    return;
+  }
+
   const staffConfirmationApi = pathname.match(/^\/api\/staff\/contact\/([a-f0-9]+)\/confirmation$/);
   if (staffConfirmationApi && req.method === "POST") {
     const result = await sendStaffContactConfirmation(staffConfirmationApi[1]);
@@ -1914,10 +1938,6 @@ async function handleApi(req, res, url) {
     const again = booking.status === "confirmed";
     if (again && bookingAlreadyReceivedConfirmation(customer, booking)) {
       send(res, 409, { error: "This booking is already confirmed" });
-      return;
-    }
-    if (!again && booking.contact_status !== "contacted") {
-      send(res, 409, { error: "Mark that the team called the customer before confirming the booking" });
       return;
     }
     if (!again) db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(nowIso(), booking.id);

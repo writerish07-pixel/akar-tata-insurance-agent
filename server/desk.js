@@ -726,6 +726,10 @@ export function createDesk(app) {
         if (user.role !== "admin") return fail(403, "Admin access is required");
         return { body: pathname === "/api/reports" ? reports(ownerId, searchParams) : bookingFigures(ownerId) };
       }
+      if (pathname === "/api/cre-stats") {
+        const report = reports(ownerId, searchParams);
+        return { body: { days: report.days, from: report.from, to: report.to, cre: report.cre, creLeads: report.creLeads } };
+      }
     }
     const customerMatch = pathname.match(CUSTOMER);
     const threadMatch = pathname.match(THREAD);

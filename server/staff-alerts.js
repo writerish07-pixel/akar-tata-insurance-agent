@@ -215,6 +215,7 @@ function confirmationPayload(booking, customer) {
     sentAt: booking.confirmation_sent_at || "",
     status: booking.confirmation_status || "",
     templateName: BOOKING_CONFIRMATION_TEMPLATE,
+    canConfirm: !closed && booking.status === "booked",
     canSend: !sent && !closed && !customer.opted_out && !customer.mobile_bad && booking.contact_status === "contacted",
   };
 }

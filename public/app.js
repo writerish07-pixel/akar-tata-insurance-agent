@@ -4,6 +4,7 @@ import * as bookings from "./screens/bookings.js";
 import * as chats from "./screens/chats.js";
 import * as customers from "./screens/customers.js";
 import * as campaigns from "./screens/campaigns.js";
+import * as cre from "./screens/cre.js";
 import * as dashboard from "./screens/dashboard.js";
 import * as messages from "./screens/messages.js";
 import * as settings from "./screens/settings.js";
@@ -16,6 +17,7 @@ const SCREENS = {
   bookings: [bookings, "Bookings", false],
   chats: [chats, "Chats", false],
   customers: [customers, "Customers", false],
+  cre: [cre, "CRE stats", false],
   campaigns: [campaigns, "Send reminders", false],
   messages: [messages, "Messages", true],
   users: [users, "Users", true],
@@ -24,7 +26,7 @@ const SCREENS = {
 const PHONE = ["today", "bookings", "chats", "customers"];
 // Links and bookmarks from the earlier version.
 const OLD = { admin: "dashboard", crm: "today", inbox: "chats", customer: "messages" };
-const REFRESH_MS = 30000;
+const REFRESH_MS = 5000;
 
 const main = $("main");
 let user = null;

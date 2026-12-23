@@ -15,7 +15,6 @@ function reason(row, queue) {
   if (show === "reply") return { why: `“${row.lastInbound.body}”`, sub: `Waiting ${ago(row.lastInbound.at)}`, act: "reply", label: "Reply", main: true };
   if (show === "confirm") {
     const called = [callState(row.booking), row.booking.assignedName].filter(Boolean).join(", ");
-    if (row.booking.contactStatus !== "contacted") return { why: `Booked ${slot(row.booking)}`, sub: called, act: "open", label: "Open" };
     return { why: `Booked ${slot(row.booking)}`, sub: called, act: "confirm", label: "Confirm booking", main: true };
   }
   if (show === "arriving") {

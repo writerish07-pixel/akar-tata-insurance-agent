@@ -143,7 +143,10 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
       method: "POST",
       token: staffToken,
     });
-    assert.equal(beforeCall.response.status, 409);
+    assert.equal(beforeCall.response.status, 200);
+    assert.equal(beforeCall.data.booking.status, "confirmed");
+    const afterCrmConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
+    assert.equal(afterCrmConfirm.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
 
     const db = new DatabaseSync(dbPath);
     const contactToken = db.prepare("SELECT contact_token FROM bookings WHERE customer_id = ? ORDER BY id DESC LIMIT 1").get(customer.id).contact_token;
@@ -159,10 +162,7 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
       method: "POST",
       token: staffToken,
     });
-    assert.equal(confirmed.response.status, 200);
-    assert.equal(confirmed.data.mode, "local");
-    assert.equal(confirmed.data.status, "recorded");
-    assert.equal(confirmed.data.booking.status, "confirmed");
+    assert.equal(confirmed.response.status, 409);
 
     const afterConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     const confirmation = afterConfirm.data.messages.find((message) => message.templateName === "booking_confirmed_jaipur");
@@ -175,8 +175,9 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     assert.equal(afterConfirm.data.messages.some((message) => message.templateName === "booking_confirmed"), false);
     assert.equal(afterConfirm.data.messages.some((message) => /is confirmed for/.test(message.body)), false);
     assert.equal(afterConfirm.data.customer.booking.status, "confirmed");
-    assert.equal(confirmed.data.templateName, "booking_confirmed_jaipur");
-    assert.equal(confirmed.data.alreadySent, false);
+    assert.equal(afterConfirm.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
+    assert.equal(beforeCall.data.templateName, "booking_confirmed_jaipur");
+    assert.equal(beforeCall.data.alreadySent, false);
 
     const arrived = await json(base, `/api/customers/${customer.id}/arrival`, {
       method: "POST",
