@@ -207,15 +207,76 @@ export function bookingConfirmationSent(booking) {
   return Boolean(booking && booking.confirmation_sent_at);
 }
 
+export function callbackIntervalMs() {
+  const raw = process.env.CALLBACK_INTERVAL_MS;
+  if (raw == null || raw === "") return 15 * 60 * 1000;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : 15 * 60 * 1000;
+}
+
+function slotInstant(booking) {
+  return indiaSlotInstant(booking.slot_date, booking.slot_time);
+}
+
+function callAndBookingConfirmed(booking) {
+  return booking.contact_status === "contacted" && booking.status === "confirmed";
+}
+
+export function callbackState(booking, now = appNow()) {
+  if (!booking) {
+    return { open: false, due: false, nextAt: "", lastAt: "", assignedName: "", assignedMobile: "" };
+  }
+  const open =
+    Number(booking.callback_open) === 1 &&
+    isActiveBooking(booking) &&
+    booking.arrival !== "arrived" &&
+    booking.arrival !== "not_arrived" &&
+    !callAndBookingConfirmed(booking) &&
+    now.getTime() < slotInstant(booking).getTime();
+  const nextAt = booking.callback_next_at || "";
+  const started = booking.contacted_at ? Date.parse(booking.contacted_at) : NaN;
+  return {
+    open,
+    due: Boolean(open && Number.isFinite(started) && now.getTime() >= started + callbackIntervalMs()),
+    nextAt,
+    lastAt: booking.callback_last_at || "",
+    assignedName: booking.assigned_name || "",
+    assignedMobile: booking.assigned_mobile || "",
+  };
+}
+
+function nextCallbackAt(now, booking) {
+  const next = new Date(now.getTime() + callbackIntervalMs());
+  const slot = slotInstant(booking);
+  return (next.getTime() < slot.getTime() ? next : slot).toISOString();
+}
+
+function startCallback(booking, now = appNow()) {
+  const stamp = now.toISOString();
+  db.prepare(
+    `UPDATE bookings
+     SET callback_open = 1, callback_last_at = ?, callback_next_at = ?
+     WHERE id = ?`
+  ).run(stamp, nextCallbackAt(now, booking), booking.id);
+}
+
+export function clearCallbackIfDone(bookingId) {
+  const booking = db.prepare("SELECT * FROM bookings WHERE id = ?").get(bookingId);
+  if (!booking || !callAndBookingConfirmed(booking)) return;
+  db.prepare("UPDATE bookings SET callback_open = 0, callback_next_at = NULL WHERE id = ?").run(bookingId);
+}
+
 function confirmationPayload(booking, customer) {
   const sent = bookingConfirmationSent(booking);
   const closed = !isActiveBooking(booking) || booking.arrival === "arrived" || booking.arrival === "not_arrived";
+  const called = booking.contact_status === "contacted";
   return {
     sent,
     sentAt: booking.confirmation_sent_at || "",
     status: booking.confirmation_status || "",
     templateName: BOOKING_CONFIRMATION_TEMPLATE,
-    canSend: !sent && !closed && !customer.opted_out && !customer.mobile_bad && booking.contact_status === "contacted",
+    canConfirm: !closed && called && booking.status === "booked",
+    canSend: !sent && !closed && called && booking.status === "confirmed" && !customer.opted_out && !customer.mobile_bad,
   };
 }
 
@@ -240,9 +301,12 @@ function staffPagePayload(kind, booking) {
       status: booking.status,
       arrival: booking.arrival || "waiting",
       contactStatus: booking.contact_status || "",
+      contactedAt: booking.contacted_at || "",
       closed: closed,
+      assignedName: booking.assigned_name || "",
     },
     confirmation: confirmationPayload(booking, customer),
+    callback: callbackState(booking),
     dealership: getUserSettings(customer.owner_id).dealership,
   };
 }
@@ -261,9 +325,47 @@ export function markStaffContact(token, mark) {
   if (value !== "contacted" && value !== "not_contacted") {
     return { error: "Mark contacted or not_contacted", status: 400 };
   }
-  db.prepare("UPDATE bookings SET contact_status = ?, contacted_at = ? WHERE id = ?").run(value, nowIso(), booking.id);
+  const now = appNow();
+  db.prepare("UPDATE bookings SET contact_status = ?, contacted_at = ? WHERE id = ?").run(value, now.toISOString(), booking.id);
+  if (value === "not_contacted") startCallback(booking, now);
+  else clearCallbackIfDone(booking.id);
   const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
   return { ok: true, page: staffPagePayload("contact", updated) };
+}
+
+// Desk-only callback until the call connects and the booking is confirmed, or the slot time.
+// No staff WhatsApp: the approved team templates are a new booking, arrive today, and show-up.
+export function processCallbacks(now = appNow()) {
+  const bookings = db
+    .prepare(
+      `SELECT * FROM bookings
+       WHERE callback_open = 1
+         AND status IN ('booked', 'confirmed')
+         AND (closed_at IS NULL OR closed_at = '')`
+    )
+    .all();
+  const restartIds = [];
+  let reminded = 0;
+  for (const booking of bookings) {
+    if (!isActiveBooking(booking) || callAndBookingConfirmed(booking)) {
+      db.prepare("UPDATE bookings SET callback_open = 0, callback_next_at = NULL WHERE id = ?").run(booking.id);
+      continue;
+    }
+    if (now.getTime() >= slotInstant(booking).getTime()) {
+      db.prepare(
+        `UPDATE bookings
+         SET callback_open = 0, callback_next_at = NULL, status = 'cancelled', closed_at = ?, follow_up_reminder_at = NULL
+         WHERE id = ?`
+      ).run(now.toISOString(), booking.id);
+      restartIds.push(booking.customer_id);
+      continue;
+    }
+    const lastMs = booking.callback_last_at ? Date.parse(booking.callback_last_at) : 0;
+    if (Number.isFinite(lastMs) && now.getTime() - lastMs < callbackIntervalMs()) continue;
+    db.prepare("UPDATE bookings SET callback_last_at = ? WHERE id = ?").run(now.toISOString(), booking.id);
+    reminded += 1;
+  }
+  return { reminded, restartIds };
 }
 
 export function closeNoShow(booking) {

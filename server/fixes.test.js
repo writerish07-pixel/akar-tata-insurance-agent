@@ -438,6 +438,7 @@ test("Today lists the work, and a call result moves it on", async (t) => {
   await app.call("POST", "/api/users", { userId: "crm-staff", password: "staff-pass" });
   const { token } = (await app.call("POST", "/api/login", { userId: "crm-staff", password: "staff-pass" })).data;
   assert.equal((await app.call("GET", "/api/reports", null, { token })).status, 403);
+  assert.equal((await app.call("GET", "/api/cre-stats?days=7", null, { token })).status, 200);
   assert.equal((await app.call("GET", "/api/today", null, { token })).status, 200);
 });
 

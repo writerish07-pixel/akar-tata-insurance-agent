@@ -174,12 +174,13 @@ export function bookingBox(row) {
     booking.assignedName && `Given to ${booking.assignedName}${booking.assignedMobile ? `, ${mobile(booking.assignedMobile)}` : ""}`,
     booking.contactStatus === "contacted" && `The team has called the customer${calledAt ? `, ${calledAt}` : ""}`,
     booking.contactStatus === "not_contacted" && `The team could not reach the customer${calledAt ? `, ${calledAt}` : ""}`,
+    booking.callbackOpen && (booking.callbackDue ? "Call back now, every 15 minutes until the booked time" : "Callback open: call again every 15 minutes until the call connects and the booking is confirmed"),
     !booking.contactStatus && "The team has not marked a call yet",
     row.bookingConfirmation?.sent && "Confirmation WhatsApp sent",
     row.twoHourReminder?.sent && "2-hour reminder sent",
     !arrived && !row.twoHourReminder?.sent && row.twoHourReminder?.scheduledAt && !past && canMessage && `2-hour reminder at ${stampTime(row.twoHourReminder.scheduledAt)}`,
   ].filter(Boolean);
-  const canConfirm = !arrived && booking.status !== "confirmed" && !past && booking.contactStatus === "contacted";
+  const canConfirm = !arrived && booking.status !== "confirmed" && !past;
   return html`<div class="slot-box">
     <strong>${capital(slot(booking))}</strong><br>${state}
     ${facts.map((fact) => html`<br><span class="small soft">${fact}</span>`)}
@@ -341,7 +342,11 @@ export function customerPanel(root, { admin, chat = false, onChange, onClose } =
       id = Number(next);
       return load({ focus: true });
     },
-    refresh: () => (id && !root.contains(document.activeElement) ? load() : undefined),
+    refresh: () => {
+      const active = document.activeElement;
+      const typing = active && root.contains(active) && /^(INPUT|TEXTAREA|SELECT)$/.test(active.tagName);
+      return id && !typing ? load() : undefined;
+    },
     close,
     get id() {
       return id;

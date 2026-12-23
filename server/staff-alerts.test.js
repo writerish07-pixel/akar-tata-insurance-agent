@@ -256,6 +256,7 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     assert.equal(contactPage.data.booking.status, "booked");
     assert.equal(contactPage.data.booking.contactStatus, "");
     assert.equal(contactPage.data.confirmation.canSend, false);
+    assert.equal(contactPage.data.confirmation.canConfirm, false);
     assert.equal(contactPage.data.confirmation.sent, false);
 
     const contacted = await json(base, `/api/staff/contact/${contactToken}`, {
@@ -265,7 +266,8 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     assert.equal(contacted.response.status, 200);
     assert.equal(contacted.data.booking.contactStatus, "contacted");
     assert.equal(contacted.data.booking.status, "booked");
-    assert.equal(contacted.data.confirmation.canSend, true);
+    assert.equal(contacted.data.confirmation.canConfirm, true);
+    assert.equal(contacted.data.confirmation.canSend, false);
     assert.equal(contacted.data.confirmation.sent, false);
 
     const afterContact = await json(base, "/api/crm", { token: staffToken });
@@ -285,17 +287,17 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     });
     assert.equal(changed.data.booking.contactStatus, "not_contacted");
     assert.equal(changed.data.confirmation.canSend, false);
-    const blocked = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
-      method: "POST",
-      token: staffToken,
-    });
-    assert.equal(blocked.response.status, 409);
+    assert.equal(changed.data.confirmation.canConfirm, false);
+    assert.equal(changed.data.callback.open, true);
+    const blockedSend = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
+    assert.equal(blockedSend.response.status, 409);
 
     const calledAgain = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
       body: { mark: "contacted" },
     });
     assert.equal(calledAgain.data.booking.contactStatus, "contacted");
+    assert.equal(calledAgain.data.confirmation.canConfirm, true);
     const confirmed = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",
       token: staffToken,
@@ -647,7 +649,11 @@ test("failed staff booking WhatsApp is recorded and retried", async () => {
       body: { mark: "contacted" },
     });
     assert.equal(contacted.response.status, 200);
-    assert.equal(contacted.data.confirmation.canSend, true);
+    assert.equal(contacted.data.confirmation.canConfirm, true);
+    assert.equal(contacted.data.confirmation.canSend, false);
+    const creConfirm = await json(base, `/api/staff/contact/${contactToken}/confirm`, { method: "POST" });
+    assert.equal(creConfirm.response.status, 200);
+    assert.equal(creConfirm.data.confirmation.canSend, true);
     const sent = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
     assert.equal(sent.response.status, 200);
     assert.equal(sent.data.confirmation.sent, true);
@@ -770,6 +776,8 @@ test("each booking goes to one CRE, both saved numbers get used, and CRE stats i
     const first = booked[0];
     const contactToken = tokenFromUrl(log.find((row) => row.customer_id === first.customer.id).staff_url, "/staff/contact");
     await json(base, `/api/staff/contact/${contactToken}`, { method: "POST", body: { mark: "contacted" } });
+    const creConfirm = await json(base, `/api/staff/contact/${contactToken}/confirm`, { method: "POST" });
+    assert.equal(creConfirm.response.status, 200);
     const confirmed = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
     assert.equal(confirmed.response.status, 200);
     await json(base, `/api/customers/${first.customer.id}/arrival`, {
@@ -780,6 +788,19 @@ test("each booking goes to one CRE, both saved numbers get used, and CRE stats i
 
     const reports = await json(base, "/api/reports?days=7", { token: adminToken });
     assert.equal(reports.response.status, 200);
+    await json(base, "/api/users", {
+      method: "POST",
+      token: adminToken,
+      body: { userId: "crm-stats", password: "staff-pass", role: "user" },
+    });
+    const crmLogin = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "crm-stats", password: "staff-pass" },
+    });
+    const crmStats = await json(base, "/api/cre-stats?days=7", { token: crmLogin.data.token });
+    assert.equal(crmStats.response.status, 200);
+    assert.equal(crmStats.data.cre.length, 2);
+    assert.equal((await json(base, "/api/reports?days=7", { token: crmLogin.data.token })).response.status, 403);
     assert.equal(reports.data.cre.length, 2);
     assert.equal(reports.data.cre.every((row) => row.assigned === 1), true);
     const firstCre = reports.data.cre.find((row) => row.mobile === first.booking.assignedMobile);
@@ -796,6 +817,137 @@ test("each booking goes to one CRE, both saved numbers get used, and CRE stats i
     assert.ok(lead.confirmedAt);
     assert.ok(lead.callTatMs >= 0);
     assert.ok(lead.confirmTatMs >= 0);
+  } finally {
+    child.kill("SIGTERM");
+  }
+});
+
+test("Could not reach starts a 15-minute desk callback until the slot, then follow-up restarts", async () => {
+  const { child, base, dbPath } = await startDesk();
+  try {
+    const login = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "desk-admin", password: "local-test-pass" },
+    });
+    const adminToken = login.data.token;
+    await json(base, "/api/users", {
+      method: "POST",
+      token: adminToken,
+      body: { userId: "crm-callback", password: "staff-pass", role: "user" },
+    });
+    const staffLogin = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "crm-callback", password: "staff-pass" },
+    });
+    const staffToken = staffLogin.data.token;
+    await json(base, "/api/settings", {
+      method: "PATCH",
+      token: adminToken,
+      body: { reminderFromHour: "0", reminderUntilHour: "24" },
+    });
+    await json(base, "/api/team-numbers", {
+      method: "POST",
+      token: adminToken,
+      body: { name: "Callback CRE", mobile: "9000000411" },
+    });
+    const due = todayIso();
+    const imported = await fetch(`${base}/api/import/csv`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${adminToken}`, "Content-Type": "text/csv" },
+      body: `Chassis No,Registration No,Customer Name,Mobile No,Model,Next Service Date\nMATCALL1,RJ14CB0001,Missed Call Customer,9876500411,Nexon,${due}`,
+    });
+    assert.equal(imported.status, 200);
+    const dashboard = await json(base, "/api/dashboard", { token: adminToken });
+    const customer = dashboard.data.customers.find((row) => row.chassis === "MATCALL1");
+    const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });
+    const slots = await json(base, `/api/book/${preview.data.token}`);
+    const date = slots.data.slots.days[0];
+    const time = slots.data.slots.times[slots.data.slots.times.length - 1];
+    const slotAt = new Date(`${date}T${time}:00+05:30`);
+    const booked = await json(base, `/api/book/${preview.data.token}`, {
+      method: "POST",
+      body: { date, time },
+    });
+    assert.equal(booked.response.status, 200);
+    await json(base, "/api/dev/clock", {
+      method: "POST",
+      body: { now: new Date(slotAt.getTime() - 40 * 60 * 1000).toISOString() },
+    });
+    const bookingAlerts = alertLog(dbPath).filter((row) => row.kind === "booking");
+    assert.equal(bookingAlerts.length, 1);
+    const contactToken = tokenFromUrl(bookingAlerts[0].staff_url, "/staff/contact");
+    const beforeCall = await json(base, `/api/staff/contact/${contactToken}`);
+    assert.equal(beforeCall.data.confirmation.canConfirm, false);
+    assert.equal(beforeCall.data.confirmation.canSend, false);
+
+    const missed = await json(base, `/api/staff/contact/${contactToken}`, {
+      method: "POST",
+      body: { mark: "not_contacted" },
+    });
+    assert.equal(missed.response.status, 200);
+    assert.equal(missed.data.booking.contactStatus, "not_contacted");
+    assert.equal(missed.data.callback.open, true);
+    assert.equal(missed.data.callback.due, false);
+    assert.equal(missed.data.confirmation.canConfirm, false);
+    assert.equal(missed.data.confirmation.canSend, false);
+    const crmMissed = await json(base, "/api/crm", { token: staffToken });
+    const crmRow = crmMissed.data.bookings.find((row) => row.id === customer.id);
+    assert.equal(crmRow.booking.callbackOpen, true);
+    const todayCall = await json(base, "/api/today?queue=call", { token: staffToken });
+    assert.equal(todayCall.data.rows.some((row) => row.id === customer.id && row.booking?.callbackOpen), true);
+    const savedDb = new DatabaseSync(dbPath);
+    const saved = savedDb.prepare("SELECT contact_status, contacted_at, callback_open, status FROM bookings WHERE customer_id = ?").get(customer.id);
+    savedDb.close();
+    assert.equal(saved.contact_status, "not_contacted");
+    assert.ok(saved.contacted_at);
+    assert.equal(saved.callback_open, 1);
+    assert.equal(saved.status, "booked");
+
+    await json(base, "/api/dev/clock", {
+      method: "POST",
+      body: { now: new Date(slotAt.getTime() - 24 * 60 * 1000).toISOString() },
+    });
+    const tick = await json(base, "/api/dev/staff-alerts", { method: "POST" });
+    assert.equal(tick.response.status, 200);
+    assert.equal(tick.data.reminded, 1);
+    const duePage = await json(base, `/api/staff/contact/${contactToken}`);
+    assert.equal(duePage.data.callback.open, true);
+    assert.equal(duePage.data.callback.due, true);
+    const afterTick = alertLog(dbPath);
+    assert.equal(afterTick.every((row) => ["booking", "today", "showup"].includes(row.kind)), true);
+    assert.equal(afterTick.some((row) => /callback/i.test(row.template_name)), false);
+    assert.equal(afterTick.some((row) => !["service_booking_confirmed", "staff_booking_today", "staff_booking_showup"].includes(row.template_name)), false);
+    const beforeSlotFollowUp = await json(base, `/api/customers/${customer.id}/remind`, {
+      method: "POST",
+      token: adminToken,
+    });
+    assert.equal(beforeSlotFollowUp.data.result.reason, "booked");
+
+    await json(base, "/api/dev/clock", {
+      method: "POST",
+      body: { now: slotAt.toISOString() },
+    });
+    const afterSlot = await json(base, "/api/dev/staff-alerts", { method: "POST" });
+    assert.equal(afterSlot.data.restartIds.includes(customer.id), true);
+    const closedDb = new DatabaseSync(dbPath);
+    const closed = closedDb.prepare("SELECT status, closed_at, callback_open FROM bookings WHERE customer_id = ?").get(customer.id);
+    closedDb.close();
+    assert.equal(closed.status, "cancelled");
+    assert.ok(closed.closed_at);
+    assert.equal(closed.callback_open, 0);
+    const afterClose = await json(base, `/api/customers/${customer.id}`, { token: staffToken });
+    assert.equal(afterClose.data.customer.booking, null);
+    assert.equal(afterClose.data.customer.followUpStopped, false);
+    await json(base, "/api/dev/run-followups", {
+      method: "POST",
+      token: adminToken,
+      body: { now: slotAt.toISOString() },
+    });
+    const thread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
+    assert.equal(
+      thread.data.messages.some((message) => ["service_due_7_day", "service_due_3_days", "service_due_1_day", "service_due_today"].includes(message.templateName)),
+      true
+    );
   } finally {
     child.kill("SIGTERM");
   }

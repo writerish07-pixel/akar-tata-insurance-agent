@@ -127,6 +127,7 @@ export function createDesk(app) {
         const waiting = Boolean(chat.last_in && oldest && chat.last_in >= oldest && chat.last_in > Math.max(chat.last_reply || 0, customer.chat_done_id || 0));
         if (waiting) queues.push("reply");
         if (active && active.status === "booked" && active.slot_date >= today && active.arrival !== "arrived") queues.push("confirm");
+        if (active && Number(active.callback_open) === 1 && active.contact_status !== "contacted") queues.push("call");
         if (active && active.arrival !== "arrived" && active.slot_date <= today) queues.push("arriving");
         const snoozed = customer.snooze_until && customer.snooze_until > today;
         // Closed without anyone saying whether they came. Shown for two weeks, or until it is known.
@@ -725,6 +726,10 @@ export function createDesk(app) {
       if (pathname === "/api/reports" || pathname === "/api/overview") {
         if (user.role !== "admin") return fail(403, "Admin access is required");
         return { body: pathname === "/api/reports" ? reports(ownerId, searchParams) : bookingFigures(ownerId) };
+      }
+      if (pathname === "/api/cre-stats") {
+        const report = reports(ownerId, searchParams);
+        return { body: { days: report.days, from: report.from, to: report.to, cre: report.cre, creLeads: report.creLeads } };
       }
     }
     const customerMatch = pathname.match(CUSTOMER);

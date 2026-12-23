@@ -48,12 +48,15 @@ import {
   getStaffPage,
   noteStaffDeliveryFailure,
   bookingConfirmationSent,
+  callbackState,
+  clearCallbackIfDone,
   isActiveBooking,
   latestBookingFor,
   listTeamNumbers,
   markStaffArrival,
   markStaffContact,
   noShowBookingFor,
+  processCallbacks,
   processStaffAlerts,
   repairBookingAssignments,
   setTestNow,
@@ -217,6 +220,7 @@ function bookingFor(customerId) {
 
 function publicBooking(booking) {
   if (!booking) return null;
+  const callback = callbackState(booking);
   return {
     id: booking.id,
     date: booking.slot_date,
@@ -226,6 +230,10 @@ function publicBooking(booking) {
     confirmedAt: booking.confirmed_at || "",
     contactStatus: booking.contact_status || "",
     contactedAt: booking.contacted_at || "",
+    callbackOpen: callback.open,
+    callbackDue: callback.due,
+    callbackNextAt: booking.callback_next_at || "",
+    callbackLastAt: booking.callback_last_at || "",
     assignedName: booking.assigned_name || "",
     assignedMobile: booking.assigned_mobile || "",
     assignedTeamNumberId: booking.assigned_team_number_id || null,
@@ -749,6 +757,23 @@ function repairStaffConfirmations() {
   for (const booking of rows) markBookingConfirmed(booking.id, booking.confirmation_sent_at);
 }
 
+function confirmStaffBooking(token) {
+  const booking = staffBookingByContactToken(token);
+  if (!booking) return { error: "This staff link is not valid", status: 404 };
+  const page = getStaffPage("contact", token);
+  if (!isActiveBooking(booking) || booking.arrival === "arrived" || booking.arrival === "not_arrived") {
+    return { error: "This booking is closed", status: 409, page };
+  }
+  if (booking.status === "confirmed") return { ok: true, alreadyConfirmed: true, page };
+  if (booking.status !== "booked") return { error: "This booking cannot be confirmed", status: 409, page };
+  if (booking.contact_status !== "contacted") {
+    return { error: "Mark I called them before confirming the booking.", status: 409, page };
+  }
+  markBookingConfirmed(booking.id);
+  clearCallbackIfDone(booking.id);
+  return { ok: true, page: getStaffPage("contact", token) };
+}
+
 async function sendStaffContactConfirmation(token) {
   const booking = staffBookingByContactToken(token);
   if (!booking) return { error: "This staff link is not valid", status: 404 };
@@ -761,7 +786,10 @@ async function sendStaffContactConfirmation(token) {
     return { ok: true, alreadySent: true, page: getStaffPage("contact", token) };
   }
   if (booking.contact_status !== "contacted") {
-    return { error: "Mark Contacted before sending the confirmation WhatsApp.", status: 409, page };
+    return { error: "Mark I called them before sending the confirmation WhatsApp.", status: 409, page };
+  }
+  if (booking.status !== "confirmed") {
+    return { error: "Confirm the booking before sending the confirmation WhatsApp.", status: 409, page };
   }
   const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id);
   const confirmation = await sendBookingConfirmation(customer, booking);
@@ -861,11 +889,21 @@ function insideReminderHours(ownerId, now) {
 
 let followUpsRunning = false;
 
+async function settleCallbacks(now = appNow()) {
+  const result = processCallbacks(now);
+  for (const customerId of result.restartIds) {
+    const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(customerId);
+    if (customer) await restartCustomerFollowUp(customer);
+  }
+  return result;
+}
+
 async function processFollowUps(now = reminderClock()) {
   // A slow WhatsApp provider can make one round outlast the timer. Never run two at once.
   if (followUpsRunning) return;
   followUpsRunning = true;
   try {
+    await settleCallbacks(now);
     closeFinishedVisits();
     await sendDueTwoHourReminders(now);
     const ownerId = dataOwnerId();
@@ -1440,6 +1478,17 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  const staffConfirmApi = pathname.match(/^\/api\/staff\/contact\/([a-f0-9]+)\/confirm$/);
+  if (staffConfirmApi && req.method === "POST") {
+    const result = confirmStaffBooking(staffConfirmApi[1]);
+    if (result.error) {
+      send(res, result.status || 400, { error: result.error, page: result.page });
+      return;
+    }
+    send(res, 200, result.page);
+    return;
+  }
+
   const staffConfirmationApi = pathname.match(/^\/api\/staff\/contact\/([a-f0-9]+)\/confirmation$/);
   if (staffConfirmationApi && req.method === "POST") {
     const result = await sendStaffContactConfirmation(staffConfirmationApi[1]);
@@ -1488,7 +1537,9 @@ async function handleApi(req, res, url) {
       return;
     }
     if (req.method === "POST" && pathname === "/api/dev/staff-alerts") {
-      send(res, 200, await processStaffAlerts());
+      const alerts = await processStaffAlerts();
+      const callbacks = await settleCallbacks();
+      send(res, 200, { ...alerts, ...callbacks });
       return;
     }
   }
@@ -1916,11 +1967,8 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: "This booking is already confirmed" });
       return;
     }
-    if (!again && booking.contact_status !== "contacted") {
-      send(res, 409, { error: "Mark that the team called the customer before confirming the booking" });
-      return;
-    }
     if (!again) db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(nowIso(), booking.id);
+    clearCallbackIfDone(booking.id);
     const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
     const alreadySent = bookingAlreadyReceivedConfirmation(customer, updated);
     const result = alreadySent
@@ -2324,12 +2372,16 @@ const server = createServer(async (req, res) => {
 });
 
 const staffAlertEveryMs = Number(process.env.STAFF_ALERT_INTERVAL_MS || 30000);
+async function runStaffAlerts() {
+  await processStaffAlerts();
+  await settleCallbacks();
+}
 setInterval(() => {
-  processStaffAlerts().catch((error) => {
+  runStaffAlerts().catch((error) => {
     console.error(error && error.message ? error.message : error);
   });
 }, staffAlertEveryMs);
-processStaffAlerts().catch((error) => {
+runStaffAlerts().catch((error) => {
   console.error(error && error.message ? error.message : error);
 });
 

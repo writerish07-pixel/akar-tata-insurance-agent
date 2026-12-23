@@ -27,7 +27,7 @@ function carView(row, today, chosen) {
     <div>${row.model} ${plate(row)}</div>
     <div class="${row.arrival === "not_arrived" || (waiting && row.status === "booked") ? "urgent" : "soft"}">${stateText(row)}${row.assignedName ? `. ${row.assignedName}` : ""}${row.transport === "pickup" ? ". Collect from home" : ""}</div>
     ${waiting && row.date <= today ? html`<button type="button" class="pri" data-do="arrived" data-id="${row.customerId}">Arrived</button>` : ""}
-    ${waiting && row.date > today && row.status === "booked" && row.contactStatus === "contacted" ? html`<button type="button" class="pri" data-do="confirm" data-id="${row.customerId}">Confirm</button>` : ""}
+    ${waiting && row.date > today && row.status === "booked" ? html`<button type="button" class="pri" data-do="confirm" data-id="${row.customerId}">Confirm</button>` : ""}
   </article>`;
 }
 

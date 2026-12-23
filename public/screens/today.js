@@ -15,7 +15,6 @@ function reason(row, queue) {
   if (show === "reply") return { why: `“${row.lastInbound.body}”`, sub: `Waiting ${ago(row.lastInbound.at)}`, act: "reply", label: "Reply", main: true };
   if (show === "confirm") {
     const called = [callState(row.booking), row.booking.assignedName].filter(Boolean).join(", ");
-    if (row.booking.contactStatus !== "contacted") return { why: `Booked ${slot(row.booking)}`, sub: called, act: "open", label: "Open" };
     return { why: `Booked ${slot(row.booking)}`, sub: called, act: "confirm", label: "Confirm booking", main: true };
   }
   if (show === "arriving") {
@@ -23,6 +22,9 @@ function reason(row, queue) {
     return { why: `Due in at ${time(row.booking.time)}`, sub: row.booking.transport === "pickup" ? "Collect from home" : "Not here yet", act: "arrived", label: "Mark arrived", main: true };
   }
   if (show === "call") {
+    if (row.booking?.callbackOpen) {
+      return { why: row.booking.callbackDue ? "Call back now" : "Call back every 15 minutes", sub: [callState(row.booking), row.booking.assignedName].filter(Boolean).join(", "), act: "call", label: "Call", tone: "urgent" };
+    }
     const last = row.unmarkedVisit && !row.callbackDue ? `Booked ${slot(row.unmarkedVisit)}` : row.lastCall ? `${row.lastCall.label}, ${stampDate(row.lastCall.at, { short: true })}` : row.lastDueSentAt ? `Last reminder ${stampDate(row.lastDueSentAt, { short: true })}` : "No reminder sent yet";
     const why = row.callbackDue ? "Asked for a call today" : row.noShow ? `Did not come ${nearDate(row.noShow.date)}` : row.unmarkedVisit ? "Did they come?" : due(row);
     return { why: row.callbackDue && row.lastCall?.result === "no_answer" ? "Try calling again" : why, sub: last, act: "call", label: "Call", tone: "urgent" };

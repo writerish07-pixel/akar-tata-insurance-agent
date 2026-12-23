@@ -79,6 +79,14 @@ test("CRM staff cannot open admin settings and admin can use the CRM screens", a
 
     const staffDashboard = await json(base, "/api/dashboard", { token: staffToken });
     assert.equal(staffDashboard.response.status, 403);
+    const staffReports = await json(base, "/api/reports", { token: staffToken });
+    assert.equal(staffReports.response.status, 403);
+    const staffCreStats = await json(base, "/api/cre-stats?days=7", { token: staffToken });
+    assert.equal(staffCreStats.response.status, 200);
+    assert.ok(Array.isArray(staffCreStats.data.cre));
+    assert.ok(Array.isArray(staffCreStats.data.creLeads));
+    const adminCreStats = await json(base, "/api/cre-stats?days=7", { token: adminToken });
+    assert.equal(adminCreStats.response.status, 200);
 
     const staffSettings = await json(base, "/api/settings", {
       method: "PATCH",
