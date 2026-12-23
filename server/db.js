@@ -226,12 +226,76 @@ if (!/UNIQUE\s*\(\s*owner_id\s*,\s*chassis\s*\)/i.test(tableSql("customers"))) {
   `);
 }
 
+// Added after the table rebuild above, which only knows the original columns.
+ensureColumn("customers", "opted_out", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("customers", "mobile_bad", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("customers", "last_visit", "TEXT");
+ensureColumn("customers", "snooze_until", "TEXT");
+ensureColumn("customers", "language", "TEXT");
+ensureColumn("customers", "note", "TEXT");
+ensureColumn("customers", "note_by", "TEXT");
+ensureColumn("customers", "note_at", "TEXT");
+ensureColumn("customers", "assigned_to", "INTEGER");
+ensureColumn("customers", "chat_done_id", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("customers", "failed_done_id", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("bookings", "arrived_at", "TEXT");
+ensureColumn("bookings", "transport", "TEXT NOT NULL DEFAULT 'drive'");
+ensureColumn("bookings", "follow_up_attempts", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("bookings", "follow_up_last_at", "TEXT");
+ensureColumn("messages", "error", "TEXT");
+ensureColumn("users", "token_version", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("staff_alert_log", "attempts", "INTEGER NOT NULL DEFAULT 1");
+ensureColumn("campaigns", "failed_count", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("campaigns", "skipped_count", "INTEGER NOT NULL DEFAULT 0");
+
+db.exec(`
+  CREATE TABLE IF NOT EXISTS reminder_attempts (
+    customer_id INTEGER NOT NULL,
+    due_date TEXT NOT NULL,
+    template_name TEXT NOT NULL,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_attempt_at TEXT NOT NULL,
+    PRIMARY KEY (customer_id, due_date, template_name)
+  );
+
+  CREATE TABLE IF NOT EXISTS call_logs (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL,
+    user_id INTEGER,
+    user_name TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL,
+    note TEXT NOT NULL DEFAULT '',
+    callback_on TEXT,
+    created_at TEXT NOT NULL,
+    FOREIGN KEY (customer_id) REFERENCES customers(id)
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_messages_customer ON messages(customer_id, id);
+  CREATE INDEX IF NOT EXISTS idx_messages_wa ON messages(wa_id);
+  CREATE INDEX IF NOT EXISTS idx_bookings_customer ON bookings(customer_id, id);
+  CREATE INDEX IF NOT EXISTS idx_bookings_slot ON bookings(slot_date, slot_time);
+  CREATE INDEX IF NOT EXISTS idx_tokens_customer ON booking_tokens(customer_id);
+  CREATE INDEX IF NOT EXISTS idx_calls_customer ON call_logs(customer_id, id);
+  CREATE INDEX IF NOT EXISTS idx_alerts_booking ON staff_alert_log(booking_id, kind, mobile);
+`);
+
 const defaults = {
   dealership: "Akar Tata, Jaipur, Rajasthan",
   whatsappName: "Akar Tata Service",
   reminderWindowDays: "30",
   serviceIntervalDays: "180",
   publicBaseUrl: process.env.PUBLIC_BASE_URL || "http://127.0.0.1:3000",
+  slotTimes: "09:30,11:00,15:30",
+  slotCapacity: "3",
+  weeklyOff: "0",
+  closedDates: "",
+  reminderFromHour: "9",
+  reminderUntilHour: "20",
+  dueSoonTemplate: "",
+  overdueTemplate: "",
+  pickupOffered: "0",
+  workshopPhone: "",
+  mapsUrl: "",
 };
 
 const insertSetting = db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)");
@@ -270,16 +334,47 @@ export function ensureUserSettings(userId) {
   }).forEach(([key, value]) => insert.run(userId, key, value));
 }
 
+// Reuse compiled queries. Lists run the same few lookups once per customer.
+const compile = db.prepare.bind(db);
+const compiled = new Map();
+db.prepare = (sql) => {
+  let statement = compiled.get(sql);
+  if (!statement) {
+    statement = compile(sql);
+    compiled.set(sql, statement);
+  }
+  return statement;
+};
+
+const settingsCache = new Map();
+
 export function getUserSettings(userId) {
+  const cached = settingsCache.get(Number(userId));
+  if (cached) return cached;
   ensureUserSettings(userId);
   const rows = db.prepare("SELECT key, value FROM user_settings WHERE user_id = ?").all(userId);
-  return Object.fromEntries(rows.map((row) => [row.key, row.value]));
+  const settings = Object.freeze(Object.fromEntries(rows.map((row) => [row.key, row.value])));
+  settingsCache.set(Number(userId), settings);
+  return settings;
+}
+
+export function transaction(work) {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = work();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
 }
 
 export function setUserSetting(userId, key, value) {
   db.prepare(
     "INSERT INTO user_settings (user_id, key, value) VALUES (?, ?, ?) ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value"
   ).run(userId, key, String(value));
+  settingsCache.delete(Number(userId));
 }
 
 export function assignOrphanRows(ownerId) {

@@ -37,6 +37,7 @@ export function signJwt(user) {
       sub: user.id,
       userId: user.user_id,
       role: user.role,
+      tv: user.token_version || 0,
       exp: Math.floor(Date.now() / 1000) + TOKEN_TTL_SECONDS,
     })
   );
@@ -85,6 +86,8 @@ export function userFromJwt(token) {
   if (!payload) return null;
   const user = findUserById(payload.sub);
   if (!user || !user.active) return null;
+  // A password change raises token_version, which ends every older session.
+  if ((payload.tv || 0) !== (user.token_version || 0)) return null;
   return user;
 }
 
@@ -101,8 +104,67 @@ export function bearerToken(req) {
   return "";
 }
 
-export function sessionCookie(token) {
-  return `sd_session=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${TOKEN_TTL_SECONDS}`;
+export function isHttps(req) {
+  return String((req && req.headers["x-forwarded-proto"]) || "").split(",")[0].trim() === "https";
+}
+
+export function sessionCookie(token, { secure = false } = {}) {
+  return `sd_session=${encodeURIComponent(token)}; HttpOnly; Path=/; SameSite=Lax; Max-Age=${TOKEN_TTL_SECONDS}${secure ? "; Secure" : ""}`;
+}
+
+const LOGIN_WINDOW_MS = 15 * 60 * 1000;
+const LOGIN_LIMIT_ACCOUNT = 8;
+const LOGIN_LIMIT_ADDRESS = 40;
+const loginFailures = new Map();
+
+function clientAddress(req) {
+  // The last entry is the one our own proxy added. Earlier entries can be forged.
+  const forwarded = String(req.headers["x-forwarded-for"] || "").split(",").map((part) => part.trim()).filter(Boolean);
+  return forwarded.at(-1) || (req.socket && req.socket.remoteAddress) || "unknown";
+}
+
+function loginKeys(req, userId) {
+  const address = clientAddress(req);
+  return [
+    [`account:${address}:${String(userId || "").trim().toLowerCase()}`, LOGIN_LIMIT_ACCOUNT],
+    [`address:${address}`, LOGIN_LIMIT_ADDRESS],
+  ];
+}
+
+function recentFailures(key, now) {
+  const entry = loginFailures.get(key);
+  if (!entry) return null;
+  if (now - entry.startedAt > LOGIN_WINDOW_MS) {
+    loginFailures.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+export function loginBlockedMinutes(req, userId, now = Date.now()) {
+  let minutes = 0;
+  for (const [key, limit] of loginKeys(req, userId)) {
+    const entry = recentFailures(key, now);
+    if (entry && entry.count >= limit) {
+      minutes = Math.max(minutes, Math.ceil((entry.startedAt + LOGIN_WINDOW_MS - now) / 60000));
+    }
+  }
+  return minutes;
+}
+
+export function noteLogin(req, userId, ok, now = Date.now()) {
+  if (loginFailures.size > 5000) {
+    for (const key of loginFailures.keys()) recentFailures(key, now);
+  }
+  for (const [key] of loginKeys(req, userId)) {
+    if (ok) {
+      if (key.startsWith("account:")) loginFailures.delete(key);
+      continue;
+    }
+    const entry = recentFailures(key, now) || { count: 0, startedAt: now };
+    entry.count += 1;
+    loginFailures.set(key, entry);
+  }
 }
 
 export function clearSessionCookie() {
