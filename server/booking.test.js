@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -42,13 +43,14 @@ async function json(base, path, { method = "GET", token, body } = {}) {
 
 test("staff confirm a booking, record a local confirmation, and mark arrival", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "booking-test-"));
+  const dbPath = join(dbDir, "test.sqlite");
   const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {
       ...process.env,
       PORT: String(port),
-      DATABASE_PATH: join(dbDir, "test.sqlite"),
+      DATABASE_PATH: dbPath,
       ADMIN_USER_ID: "desk-admin",
       ADMIN_PASSWORD: "local-test-pass",
       JWT_SECRET: "booking-test-secret",
@@ -136,6 +138,22 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     );
     assert.equal(thread.data.customer.booking.status, "booked");
     assert.ok(thread.data.customer.booking.followUpReminderAt);
+
+    const beforeCall = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
+      method: "POST",
+      token: staffToken,
+    });
+    assert.equal(beforeCall.response.status, 409);
+
+    const db = new DatabaseSync(dbPath);
+    const contactToken = db.prepare("SELECT contact_token FROM bookings WHERE customer_id = ? ORDER BY id DESC LIMIT 1").get(customer.id).contact_token;
+    db.close();
+    const called = await json(base, `/api/staff/contact/${contactToken}`, {
+      method: "POST",
+      body: { mark: "contacted" },
+    });
+    assert.equal(called.response.status, 200);
+    assert.equal(called.data.booking.contactStatus, "contacted");
 
     const confirmed = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",

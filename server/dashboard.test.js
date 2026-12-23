@@ -174,6 +174,14 @@ test("admin dashboard shows reminder, confirmation, 2-hour, and read-only bookin
     assert.equal(afterTwoHour.data.stats.twoHourSent, 1);
     assert.ok(afterTwoHour.data.reminderSends.some((item) => item.templateName === "service_booking_2_hour"));
 
+    const bookedSlot = new DatabaseSync(join(dbDir, "test.sqlite"));
+    const contactToken = bookedSlot.prepare("SELECT contact_token FROM bookings WHERE customer_id = ? ORDER BY id DESC LIMIT 1").get(dueSoon.id).contact_token;
+    bookedSlot.close();
+    const called = await json(base, `/api/staff/contact/${contactToken}`, {
+      method: "POST",
+      body: { mark: "contacted" },
+    });
+    assert.equal(called.response.status, 200);
     const confirmed = await json(base, `/api/customers/${dueSoon.id}/confirm-booking`, {
       method: "POST",
       token: staffToken,

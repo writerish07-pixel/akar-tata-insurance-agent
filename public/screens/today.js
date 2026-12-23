@@ -1,4 +1,4 @@
-import { $, actions, ago, api, busy, date, debounce, due, html, mobile, nearDate, plate, plural, put, slot, stampDate, telLink, templateLabel, time, todayIso } from "../ui.js";
+import { $, actions, ago, api, busy, callState, date, debounce, due, html, mobile, nearDate, plate, plural, put, slot, stampDate, telLink, templateLabel, time, todayIso } from "../ui.js";
 import { confirmBooking, customerPanel, editDialog, markArrival, panelHint, problemDialog } from "./customer.js";
 
 const QUEUES = [
@@ -14,7 +14,8 @@ function reason(row, queue) {
   const show = queue !== "all" && row.queues.includes(queue) ? queue : row.queues[0];
   if (show === "reply") return { why: `“${row.lastInbound.body}”`, sub: `Waiting ${ago(row.lastInbound.at)}`, act: "reply", label: "Reply", main: true };
   if (show === "confirm") {
-    const called = { contacted: "Team has called", not_contacted: "Team could not reach them" }[row.booking.contactStatus] || "Not called yet";
+    const called = [callState(row.booking), row.booking.assignedName].filter(Boolean).join(", ");
+    if (row.booking.contactStatus !== "contacted") return { why: `Booked ${slot(row.booking)}`, sub: called, act: "open", label: "Open" };
     return { why: `Booked ${slot(row.booking)}`, sub: called, act: "confirm", label: "Confirm booking", main: true };
   }
   if (show === "arriving") {
@@ -27,7 +28,7 @@ function reason(row, queue) {
     return { why: row.callbackDue && row.lastCall?.result === "no_answer" ? "Try calling again" : why, sub: last, act: "call", label: "Call", tone: "urgent" };
   }
   if (show === "failed") return { why: `${row.sendProblem.templateName ? templateLabel(row.sendProblem.templateName) : "Reply"} not delivered`, sub: row.sendProblem.error, act: "problem", label: "See problem", tone: "urgent" };
-  return { why: row.booking ? `Booked ${slot(row.booking)}` : due(row), sub: row.dueDate ? date(row.dueDate) : "", act: "open", label: "Open" };
+  return { why: row.booking ? `Booked ${slot(row.booking)}` : due(row), sub: row.booking ? [callState(row.booking), row.booking.assignedName].filter(Boolean).join(", ") : row.dueDate ? date(row.dueDate) : "", act: "open", label: "Open" };
 }
 
 function rowView(row, queue, chosen) {
@@ -38,7 +39,7 @@ function rowView(row, queue, chosen) {
   return html`<li class="${row.id === chosen ? "on" : ""}">
     <div class="who"><button type="button" class="name" data-do="open" data-id="${row.id}">${row.name}</button><br><span class="small soft">${mobile(row.mobile) || "No number"}</span></div>
     <div class="vehicle">${row.model} ${plate(row)}</div>
-    <div class="why"><span class="strong clip ${tone}">${why}</span><span class="small soft clip">${sub}</span></div>
+    <div class="why"><span class="strong ${tone}">${why}</span><span class="small soft">${sub}</span></div>
     <div>${button}</div>
   </li>`;
 }

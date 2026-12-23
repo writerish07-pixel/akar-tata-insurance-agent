@@ -1,4 +1,4 @@
-import { $, actions, addDays, api, busy, date, debounce, dialog, html, mobile, passed, plate, plural, put, time, todayIso } from "../ui.js";
+import { $, actions, addDays, api, busy, callState, callWhen, date, debounce, dialog, html, mobile, passed, plate, plural, put, time, todayIso } from "../ui.js";
 import { bookDialog, confirmBooking, customerPanel, markArrival } from "./customer.js";
 
 const FILTERS = {
@@ -12,7 +12,11 @@ const FILTERS = {
 function stateText(row) {
   if (row.arrival === "arrived") return "Arrived";
   if (row.arrival === "not_arrived") return "Did not come";
-  return row.status === "confirmed" ? "Confirmed" : row.contactStatus === "contacted" ? "Called, not confirmed" : "Not confirmed";
+  if (row.status === "confirmed") {
+    const called = callWhen(row);
+    return called ? `Confirmed. Team called, ${called}` : row.contactStatus === "contacted" ? "Confirmed. Team called" : "Confirmed";
+  }
+  return callState(row);
 }
 
 function carView(row, today, chosen) {
@@ -21,9 +25,9 @@ function carView(row, today, chosen) {
   return html`<article class="car ${kind} ${row.customerId === chosen ? "on" : ""}">
     <button type="button" class="name" data-do="open" data-id="${row.customerId}">${row.name}</button>
     <div>${row.model} ${plate(row)}</div>
-    <div class="${row.arrival === "not_arrived" || (waiting && row.status === "booked") ? "urgent" : "soft"}">${stateText(row)}${row.transport === "pickup" ? ". Collect from home" : ""}</div>
+    <div class="${row.arrival === "not_arrived" || (waiting && row.status === "booked") ? "urgent" : "soft"}">${stateText(row)}${row.assignedName ? `. ${row.assignedName}` : ""}${row.transport === "pickup" ? ". Collect from home" : ""}</div>
     ${waiting && row.date <= today ? html`<button type="button" class="pri" data-do="arrived" data-id="${row.customerId}">Arrived</button>` : ""}
-    ${waiting && row.date > today && row.status === "booked" ? html`<button type="button" class="pri" data-do="confirm" data-id="${row.customerId}">Confirm</button>` : ""}
+    ${waiting && row.date > today && row.status === "booked" && row.contactStatus === "contacted" ? html`<button type="button" class="pri" data-do="confirm" data-id="${row.customerId}">Confirm</button>` : ""}
   </article>`;
 }
 

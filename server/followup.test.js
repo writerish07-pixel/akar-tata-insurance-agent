@@ -2,6 +2,7 @@ import { spawn } from "node:child_process";
 import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
@@ -187,6 +188,14 @@ test("due templates match Meta names, booking stops later reminders, and the 2-h
       dueTodayCount
     );
 
+    const followDb = new DatabaseSync(join(dbDir, "test.sqlite"));
+    const contactToken = followDb.prepare("SELECT contact_token FROM bookings WHERE customer_id = ? ORDER BY id DESC LIMIT 1").get(bookedCustomer.id).contact_token;
+    followDb.close();
+    const called = await json(base, `/api/staff/contact/${contactToken}`, {
+      method: "POST",
+      body: { mark: "contacted" },
+    });
+    assert.equal(called.response.status, 200);
     const confirmed = await json(base, `/api/customers/${bookedCustomer.id}/confirm-booking`, {
       method: "POST",
       token: staffToken,

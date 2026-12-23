@@ -506,6 +506,8 @@ test("a failed confirmation can be sent again", async (t) => {
   const mock = await botspace(t, { failing: true });
   const app = await desk(t, mock.env);
   const { id } = await booked(app, "CNF1", at(20));
+  const [{ k: confirmToken }] = app.sql("SELECT contact_token AS k FROM bookings WHERE customer_id = ?", id);
+  assert.equal((await app.call("POST", `/api/staff/contact/${confirmToken}`, { mark: "contacted" })).status, 200);
   const failed = await app.call("POST", `/api/customers/${id}/confirm-booking`);
   assert.equal(failed.data.ok, false);
   assert.equal(failed.data.booking.status, "confirmed");
@@ -524,6 +526,8 @@ test("a failed confirmation can be sent again", async (t) => {
 test("STOP also ends booking messages", async (t) => {
   const app = await desk(t);
   const { id } = await booked(app, "STP1", at(20));
+  const [{ k: stopToken }] = app.sql("SELECT contact_token AS k FROM bookings WHERE customer_id = ?", id);
+  assert.equal((await app.call("POST", `/api/staff/contact/${stopToken}`, { mark: "contacted" })).status, 200);
   await app.call("POST", "/api/dev/inbound", { customerId: id, text: "STOP" });
   const confirmed = await app.call("POST", `/api/customers/${id}/confirm-booking`);
   assert.equal(confirmed.data.ok, false);

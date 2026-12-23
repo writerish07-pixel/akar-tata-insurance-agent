@@ -1,4 +1,4 @@
-import { randomBytes } from "node:crypto";
+import { randomBytes, randomInt } from "node:crypto";
 import { db, getUserSettings, nowIso } from "./db.js";
 import { BOOKING_CONFIRMATION_TEMPLATE } from "./templates.js";
 import { addDaysIso } from "./csv.js";
@@ -343,10 +343,102 @@ function bookingAlertDelivered(bookingId) {
   );
 }
 
+function teamNumbersForSend() {
+  return db.prepare("SELECT * FROM team_numbers WHERE owner_id = ? ORDER BY id").all(workshopOwnerId());
+}
+
+function assignmentCounts(numbers) {
+  const counts = new Map(numbers.map((row) => [row.id, 0]));
+  const rows = db
+    .prepare(
+      `SELECT assigned_team_number_id AS id, COUNT(*) AS n
+       FROM bookings
+       WHERE assigned_team_number_id IS NOT NULL
+       GROUP BY assigned_team_number_id`
+    )
+    .all();
+  for (const row of rows) {
+    if (counts.has(row.id)) counts.set(row.id, row.n);
+  }
+  return counts;
+}
+
+// Prefer numbers that currently have the fewest bookings, then pick one of those at random.
+function pickTeamNumber(numbers) {
+  if (!numbers.length) return null;
+  const counts = assignmentCounts(numbers);
+  const fewest = Math.min(...numbers.map((row) => counts.get(row.id) || 0));
+  const pool = numbers.filter((row) => (counts.get(row.id) || 0) === fewest);
+  return pool[randomInt(pool.length)];
+}
+
+function saveAssignment(bookingId, number) {
+  db.prepare("UPDATE bookings SET assigned_team_number_id = ?, assigned_name = ?, assigned_mobile = ? WHERE id = ?").run(
+    number ? number.id : null,
+    number ? number.name : "",
+    number ? number.mobile : "",
+    bookingId
+  );
+  return db.prepare("SELECT * FROM bookings WHERE id = ?").get(bookingId);
+}
+
+export function ensureBookingAssignment(booking) {
+  if (!booking) return booking;
+  const numbers = teamNumbersForSend();
+  const current = booking.assigned_team_number_id
+    ? numbers.find((row) => row.id === booking.assigned_team_number_id)
+    : null;
+  if (current) {
+    if (booking.assigned_name !== current.name || booking.assigned_mobile !== current.mobile) {
+      return saveAssignment(booking.id, current);
+    }
+    return booking;
+  }
+  return saveAssignment(booking.id, pickTeamNumber(numbers));
+}
+
+function firstSuccessfulBookingAlert(bookingId) {
+  return db
+    .prepare(
+      `SELECT * FROM staff_alert_log
+       WHERE booking_id = ? AND kind = 'booking' AND status IN ('sent', 'recorded')
+       ORDER BY id LIMIT 1`
+    )
+    .get(bookingId);
+}
+
+// Older bookings alerted every saved number. Keep the first successful send as the CRE.
+export function repairBookingAssignments() {
+  const rows = db
+    .prepare(
+      `SELECT * FROM bookings
+       WHERE assigned_team_number_id IS NULL OR assigned_team_number_id = ''`
+    )
+    .all();
+  for (const booking of rows) {
+    const alert = firstSuccessfulBookingAlert(booking.id);
+    if (!alert) continue;
+    const number = alert.team_number_id
+      ? db.prepare("SELECT * FROM team_numbers WHERE id = ?").get(alert.team_number_id)
+      : db.prepare("SELECT * FROM team_numbers WHERE mobile = ?").get(alert.mobile);
+    db.prepare("UPDATE bookings SET assigned_team_number_id = ?, assigned_name = ?, assigned_mobile = ? WHERE id = ?").run(
+      number ? number.id : alert.team_number_id || null,
+      number ? number.name : "",
+      number ? number.mobile : alert.mobile,
+      booking.id
+    );
+  }
+}
+
+export function bookingAlertSentAt(booking) {
+  if (!booking) return "";
+  return firstSuccessfulBookingAlert(booking.id)?.created_at || "";
+}
+
 function shouldSendStaffAlert(booking, kind, number, { retrying = false } = {}) {
   const latest = latestStaffAlert(booking.id, kind, number.mobile);
   if (latest && SUCCESS_STATUSES.has(latest.status)) return false;
-  if (retrying && kind === "booking" && !latest && bookingAlertDelivered(booking.id)) return false;
+  if (retrying && kind === "booking" && booking.assigned_mobile && booking.assigned_mobile !== number.mobile) return false;
   if (latest && latest.status === "failed") {
     if ((latest.attempts || 1) >= MAX_ALERT_ATTEMPTS) return false;
     const wait = retryWaitMs();
@@ -383,12 +475,15 @@ async function sendStaffKind(booking, kind, options = {}) {
     staffUrl = arrivalUrl;
   }
   const body = fillTemplate(template.body, variables);
-  const numbers = db.prepare("SELECT * FROM team_numbers WHERE owner_id = ? ORDER BY id").all(workshopOwnerId());
+  const assigned = ensureBookingAssignment(ready);
+  const numbers = assigned.assigned_team_number_id
+    ? teamNumbersForSend().filter((row) => row.id === assigned.assigned_team_number_id)
+    : [];
   let sent = 0;
   let attempted = 0;
   for (const number of numbers) {
-    if (!shouldSendStaffAlert(ready, kind, number, options)) continue;
-    const flightKey = `${ready.id}:${kind}:${number.mobile}`;
+    if (!shouldSendStaffAlert(assigned, kind, number, options)) continue;
+    const flightKey = `${assigned.id}:${kind}:${number.mobile}`;
     if (alertsInFlight.has(flightKey)) continue;
     alertsInFlight.add(flightKey);
     attempted += 1;
@@ -403,7 +498,7 @@ async function sendStaffKind(booking, kind, options = {}) {
     } finally {
       alertsInFlight.delete(flightKey);
     }
-    const previous = latestStaffAlert(ready.id, kind, number.mobile);
+    const previous = latestStaffAlert(assigned.id, kind, number.mobile);
     if (previous && previous.status === "failed") {
       db.prepare(
         `UPDATE staff_alert_log
@@ -425,7 +520,7 @@ async function sendStaffKind(booking, kind, options = {}) {
            booking_id, customer_id, team_number_id, mobile, kind, template_name, body, staff_url, wa_id, status, error, created_at
          ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
       ).run(
-        ready.id,
+        assigned.id,
         customer.id,
         number.id,
         number.mobile,
@@ -444,7 +539,7 @@ async function sendStaffKind(booking, kind, options = {}) {
   if (attempted || numbers.length) {
     const column =
       kind === "booking" ? "staff_booking_alert_at" : kind === "today" ? "staff_today_alert_at" : "staff_showup_alert_at";
-    db.prepare(`UPDATE bookings SET ${column} = ? WHERE id = ?`).run(nowIso(), ready.id);
+    db.prepare(`UPDATE bookings SET ${column} = ? WHERE id = ?`).run(nowIso(), assigned.id);
   }
   return sent;
 }
@@ -511,7 +606,7 @@ export function noteStaffDeliveryFailure(waId, reason) {
 export async function afterCustomerBooked(bookingId) {
   const booking = db.prepare("SELECT * FROM bookings WHERE id = ?").get(Number(bookingId));
   if (!booking) return { booking: null, sent: 0 };
-  const ready = ensureStaffTokens(booking);
+  const ready = ensureBookingAssignment(ensureStaffTokens(booking));
   const sent = await sendStaffKind(ready, "booking");
   await processStaffAlerts();
   return { booking: db.prepare("SELECT * FROM bookings WHERE id = ?").get(ready.id), sent };
