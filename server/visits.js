@@ -1,6 +1,9 @@
 import { addDaysIso } from "./csv.js";
 import { db, getUserSettings, nowIso } from "./db.js";
-import { indiaParts } from "./staff-alerts.js";
+import { activeBookingFor, closeNoShow, indiaParts, latestBookingFor } from "./staff-alerts.js";
+
+// Days staff have to mark a visit before the booking is closed as never marked.
+const UNMARKED_DAYS = 2;
 
 export function serviceInterval(ownerId) {
   const days = Number(getUserSettings(ownerId).serviceIntervalDays);
@@ -49,5 +52,40 @@ export function closeFinishedVisits(today = indiaParts().date) {
     recordVisit(booking.customer_id, visit);
     closed += 1;
   }
-  return closed;
+  return closed + closeUnmarkedBookings(today);
+}
+
+// Nobody said whether the customer came. An open booking would stop their reminders for good.
+function closeUnmarkedBookings(today) {
+  return Number(
+    db
+      .prepare(
+        `UPDATE bookings SET status = 'lapsed', closed_at = ?, follow_up_reminder_at = NULL
+         WHERE COALESCE(arrival, 'waiting') = 'waiting' AND status IN ('booked', 'confirmed')
+           AND (closed_at IS NULL OR closed_at = '') AND slot_date <= ?`
+      )
+      .run(nowIso(), addDaysIso(today, -UNMARKED_DAYS)).changes
+  );
+}
+
+// The last booking, when it was closed without anyone marking the visit.
+export function unmarkedBookingFor(customerId) {
+  if (activeBookingFor(customerId)) return null;
+  const latest = latestBookingFor(customerId);
+  return latest && latest.status === "lapsed" && (latest.arrival || "waiting") === "waiting" ? latest : null;
+}
+
+// Staff can still say what happened after the booking was closed as never marked.
+export function markLateArrival(booking, arrival) {
+  if (arrival === "arrived") {
+    db.prepare("UPDATE bookings SET status = 'completed', arrival = 'arrived', arrived_at = ? WHERE id = ?").run(
+      new Date(`${booking.slot_date}T${booking.slot_time}:00+05:30`).toISOString(),
+      booking.id
+    );
+    recordVisit(booking.customer_id, booking.slot_date);
+  } else {
+    db.prepare("UPDATE bookings SET status = ? WHERE id = ?").run(booking.confirmed_at ? "confirmed" : "booked", booking.id);
+    closeNoShow(booking);
+  }
+  return latestBookingFor(booking.customer_id);
 }

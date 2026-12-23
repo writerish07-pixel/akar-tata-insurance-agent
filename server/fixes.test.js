@@ -440,3 +440,166 @@ test("Today lists the work, and a call result moves it on", async (t) => {
   assert.equal((await app.call("GET", "/api/reports", null, { token })).status, 403);
   assert.equal((await app.call("GET", "/api/today", null, { token })).status, 200);
 });
+
+// The audit of December 2026.
+const at = (n) => addDaysIso(today, n);
+const move = (app, id, day, extra = "") => app.sql(`UPDATE bookings SET slot_date = ? ${extra} WHERE customer_id = ?`, day, id);
+
+async function booked(app, chassis, dueDate, mobile = "9876511111") {
+  await app.import([`${chassis},RJ14${chassis},Audit ${chassis},${mobile},Nexon,,${dueDate}`]);
+  const { id } = await app.find(chassis);
+  const link = await app.link(id);
+  const { slots } = (await app.call("GET", `/api/book/${link}`)).data;
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: slots.days[1], time: slots.times[0] })).status, 200);
+  return { id, link };
+}
+
+test("a visit nobody marked closes after two days, and can still be marked", async (t) => {
+  const app = await desk(t);
+  const { id } = await booked(app, "UNM1", at(3));
+  move(app, id, at(-1));
+  await app.call("POST", "/api/dev/run-followups", { now: `${today}T06:00:00Z` });
+  assert.ok((await app.find("UNM1")).booking, "one day later staff can still mark it as usual");
+  move(app, id, at(-2));
+  await app.call("POST", "/api/dev/run-followups", { now: `${today}T06:00:00Z` });
+  const row = await app.find("UNM1");
+  assert.equal(row.booking, null);
+  assert.equal(row.unmarkedVisit.date, at(-2));
+  assert.ok(row.lastDueSentAt, "reminders are on again");
+  const calls = (await app.call("GET", "/api/today?queue=call")).data.rows;
+  assert.equal(calls.some((item) => item.id === id), true);
+  assert.equal((await app.call("POST", `/api/customers/${id}/arrival`, { arrival: "waiting" })).status, 409);
+
+  const { arrival_token: token } = app.sql("SELECT arrival_token FROM bookings WHERE customer_id = ?", id)[0];
+  assert.equal((await app.call("GET", `/api/staff/arrival/${token}`)).data.closed, false);
+  assert.equal((await app.call("POST", `/api/staff/arrival/${token}`, { arrival: "arrived" })).data.booking.status, "completed");
+  const done = await app.find("UNM1");
+  assert.equal(done.lastService, at(-2));
+  assert.equal(done.unmarkedVisit, null);
+});
+
+test("an unmarked visit can be marked as did not come", async (t) => {
+  const app = await desk(t);
+  const { id } = await booked(app, "UNM2", at(3));
+  move(app, id, at(-2));
+  await app.call("POST", "/api/dev/run-followups", { now: `${today}T01:00:00Z` });
+  const marked = await app.call("POST", `/api/customers/${id}/arrival`, { arrival: "not_arrived" });
+  assert.equal(marked.data.reminder.sent, true);
+  assert.equal(marked.data.customer.noShow.date, at(-2));
+  assert.equal((await app.call("GET", "/api/reports?days=30")).status, 200);
+});
+
+test("did not come sends the reminder again, and says when it could not", async (t) => {
+  const app = await desk(t);
+  const { id } = await booked(app, "NOS1", at(3));
+  app.sql("INSERT INTO due_reminder_sends (customer_id, due_date, template_name, sent_at) VALUES (?, ?, 'service_due_3_days', ?)", id, at(3), new Date(Date.now() - 2 * 86400000).toISOString());
+  const first = await app.call("POST", `/api/customers/${id}/arrival`, { arrival: "not_arrived" });
+  assert.equal(first.data.reminder.sent, true);
+  const other = await booked(app, "NOS2", at(3), "9876522222");
+  await app.call("PATCH", `/api/customers/${other.id}`, { optedOut: true });
+  const second = await app.call("POST", `/api/customers/${other.id}/arrival`, { arrival: "not_arrived" });
+  assert.equal(second.data.reminder.sent, false);
+  assert.match(second.data.reminder.error, /asked not to get/);
+});
+
+test("a failed confirmation can be sent again", async (t) => {
+  const mock = await botspace(t, { failing: true });
+  const app = await desk(t, mock.env);
+  const { id } = await booked(app, "CNF1", at(20));
+  const failed = await app.call("POST", `/api/customers/${id}/confirm-booking`);
+  assert.equal(failed.data.ok, false);
+  assert.equal(failed.data.booking.status, "confirmed");
+  mock.failing = false;
+  const again = await app.call("POST", `/api/customers/${id}/confirm-booking`);
+  assert.equal(again.data.ok, true);
+  assert.equal(again.data.again, true);
+  assert.equal((await app.call("POST", `/api/customers/${id}/confirm-booking`)).status, 409);
+
+  // Accepted by Botspace, then refused later: it can be sent once more.
+  const [message] = app.sql("SELECT wa_id FROM messages WHERE customer_id = ? AND template_name = 'booking_confirmed_jaipur' AND status != 'failed'", id);
+  await app.call("POST", "/webhooks/whatsapp", { event: "delivery-update", id: message.wa_id, messageId: message.wa_id, status: "failed", failedReason: "Not on WhatsApp" });
+  assert.equal((await app.find("CNF1")).bookingConfirmation.sent, false);
+});
+
+test("STOP also ends booking messages", async (t) => {
+  const app = await desk(t);
+  const { id } = await booked(app, "STP1", at(20));
+  await app.call("POST", "/api/dev/inbound", { customerId: id, text: "STOP" });
+  const confirmed = await app.call("POST", `/api/customers/${id}/confirm-booking`);
+  assert.equal(confirmed.data.ok, false);
+  assert.match(confirmed.data.error, /asked not to get/);
+  const day = app.sql("SELECT slot_date AS d, slot_time AS t FROM bookings WHERE customer_id = ?", id)[0];
+  const hourBefore = new Date(Date.parse(`${day.d}T${day.t}:00+05:30`) - 3600000).toISOString();
+  await app.call("POST", "/api/dev/run-followups", { now: hourBefore });
+  assert.equal(app.sql("SELECT id FROM messages WHERE customer_id = ? AND direction = 'out'", id).length, 0);
+  await app.call("POST", "/api/dev/inbound", { customerId: id, text: "START" });
+  await app.call("POST", "/api/dev/run-followups", { now: hourBefore });
+  assert.equal(app.sql("SELECT id FROM messages WHERE customer_id = ? AND template_name = 'service_booking_2_hour'", id).length, 1);
+});
+
+test("a missed reminder day is caught up the next day, once", async (t) => {
+  const app = await desk(t);
+  await app.import([
+    `MIS6,,Missed Six,9876533331,Nexon,,${at(6)}`,
+    `MIS2,,Missed Two,9876533332,Nexon,,${at(2)}`,
+    `MIS5,,Not Missed,9876533333,Nexon,,${at(5)}`,
+    `LATE1,,Missed Today,9876533334,Nexon,,${at(-1)}`,
+  ]);
+  const run = () => app.call("POST", "/api/dev/run-followups", { now: `${today}T06:00:00Z` });
+  await run();
+  await run();
+  const sent = app.sql("SELECT c.chassis, m.template_name AS name FROM messages m JOIN customers c ON c.id = m.customer_id ORDER BY c.chassis").map((row) => `${row.chassis} ${row.name}`);
+  assert.deepEqual(sent, ["LATE1 service_due_today", "MIS2 service_due_3_days", "MIS6 service_due_7_day"]);
+});
+
+test("a second reminder on one day needs a yes", async (t) => {
+  const app = await desk(t);
+  await app.import([`TWI1,,Twice,9876544441,Nexon,,${at(3)}`]);
+  const { id } = await app.find("TWI1");
+  const send = async (body) => (await app.call("POST", `/api/customers/${id}/remind`, body)).data.result;
+  assert.equal((await send()).ok, true);
+  assert.equal((await send()).reason, "sent-today");
+  assert.equal((await send({ again: true })).ok, true);
+});
+
+test("team WhatsApp failures show to CRM staff, late failures included", async (t) => {
+  const mock = await botspace(t);
+  const app = await desk(t, mock.env);
+  await app.call("POST", "/api/team-numbers", { name: "Floor", mobile: "9000000101" });
+  await app.call("POST", "/api/users", { userId: "crm-one", password: "staff-pass", role: "user" });
+  const { token } = (await app.call("POST", "/api/login", { userId: "crm-one", password: "staff-pass" })).data;
+  const { id } = await booked(app, "TEA1", at(20));
+  const seen = async () => (await app.call("GET", "/api/today", null, { token })).data.teamFailed.map((row) => row.id);
+  assert.deepEqual(await seen(), []);
+  const [alert] = app.sql("SELECT wa_id FROM staff_alert_log");
+  assert.ok(alert.wa_id);
+  await app.call("POST", "/webhooks/whatsapp", { event: "delivery-update", id: alert.wa_id, messageId: alert.wa_id, status: "failed", failedReason: "Not on WhatsApp" });
+  assert.deepEqual(await seen(), [id]);
+});
+
+test("mobile numbers are saved as 10 digits, old ones included", async (t) => {
+  const app = await desk(t);
+  await app.import([`MOB1,,Zero,098290 12345,Nexon,,${at(9)}`, `MOB2,,Plus,+91 98290-12346,Nexon,,${at(9)}`, `MOB3,,Two,"9829012347, 9829012348",Nexon,,${at(9)}`]);
+  assert.deepEqual(app.sql("SELECT mobile FROM customers WHERE chassis LIKE 'MOB%' ORDER BY chassis").map((row) => row.mobile), ["9829012345", "9829012346", "9829012347"]);
+  app.sql("UPDATE customers SET mobile = '09829012345' WHERE chassis = 'MOB1'");
+  app.child.kill("SIGTERM");
+  await desk(t, {}, app.dbPath);
+  assert.equal(app.sql("SELECT mobile FROM customers WHERE chassis = 'MOB1'")[0].mobile, "9829012345");
+});
+
+test("old links stop working and a closed booking hides the number", async (t) => {
+  const app = await desk(t);
+  const { id, link } = await booked(app, "LNK1", at(20));
+  const team = `/api/staff/contact/${app.sql("SELECT contact_token AS k FROM bookings WHERE customer_id = ?", id)[0].k}`;
+  assert.equal((await app.call("GET", team)).data.customer.mobile, "9876511111");
+  move(app, id, at(-3), ", status = 'cancelled', closed_at = 'x'");
+  assert.equal((await app.call("GET", team)).data.customer.mobile, "");
+  move(app, id, at(-31));
+  assert.equal((await app.call("GET", team)).status, 404);
+  const age = (days) => app.sql("UPDATE booking_tokens SET created_at = ? WHERE token = ?", new Date(Date.now() - days * 86400000).toISOString(), link);
+  age(200);
+  assert.equal((await app.call("GET", `/api/book/${link}`)).status, 200);
+  assert.notEqual(await app.link(id), link, "a new message carries a fresh link");
+  age(366);
+  assert.equal((await app.call("GET", `/api/book/${link}`)).status, 404);
+});

@@ -180,7 +180,7 @@ export function vehiclesFromRows(rows, sourceLabel = "CSV") {
       chassis,
       registration: cell(row, mapping, "registration"),
       name: cell(row, mapping, "customer") || "Unknown customer",
-      mobile: cell(row, mapping, "mobile").replace(/\D/g, ""),
+      mobile: cleanMobile(cell(row, mapping, "mobile")),
       model: cell(row, mapping, "model"),
       warrantyEnd: dateCell(row, mapping, "warrantyEnd"),
       lastService: dateCell(row, mapping, "lastService"),
@@ -189,6 +189,18 @@ export function vehiclesFromRows(rows, sourceLabel = "CSV") {
     });
   });
   return { vehicles, skipped };
+}
+
+// Reports write the same number as 98290..., 098290..., +91 98290... or two numbers in one cell.
+// Keep the first real mobile as 10 digits. Anything else keeps its digits, so staff can see and correct it.
+export function cleanMobile(value) {
+  const text = String(value || "");
+  for (const part of [text, ...text.split(/[,;/&|\n]+/)]) {
+    const digits = part.replace(/\D/g, "").replace(/^0+/, "");
+    const local = digits.length === 12 && digits.startsWith("91") ? digits.slice(2) : digits;
+    if (/^[6-9]\d{9}$/.test(local)) return local;
+  }
+  return text.replace(/\D/g, "");
 }
 
 export function vehiclesFromCsv(text) {

@@ -1,6 +1,8 @@
 import { randomBytes } from "node:crypto";
 import { db, getUserSettings, nowIso } from "./db.js";
 import { BOOKING_CONFIRMATION_TEMPLATE } from "./templates.js";
+import { addDaysIso } from "./csv.js";
+import { markLateArrival, unmarkedBookingFor } from "./visits.js";
 import { sendWhatsApp } from "./whatsapp.js";
 import { workshopOwnerId } from "./workshop.js";
 
@@ -191,16 +193,21 @@ export function ensureStaffTokens(booking) {
   return db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
 }
 
+// Team links open without a sign-in, so they stop working a month after the booked day.
+const STAFF_LINK_DAYS = 30;
+
 function bookingByToken(kind, token) {
   const column = kind === "arrival" ? "arrival_token" : "contact_token";
-  return db.prepare(`SELECT * FROM bookings WHERE ${column} = ?`).get(String(token || ""));
+  return db
+    .prepare(`SELECT * FROM bookings WHERE ${column} = ? AND slot_date >= ?`)
+    .get(String(token || ""), addDaysIso(indiaParts().date, -STAFF_LINK_DAYS));
 }
 
 export function bookingConfirmationSent(booking) {
   return Boolean(booking && booking.confirmation_sent_at);
 }
 
-function confirmationPayload(booking) {
+function confirmationPayload(booking, customer) {
   const sent = bookingConfirmationSent(booking);
   const closed = !isActiveBooking(booking) || booking.arrival === "arrived" || booking.arrival === "not_arrived";
   return {
@@ -208,7 +215,7 @@ function confirmationPayload(booking) {
     sentAt: booking.confirmation_sent_at || "",
     status: booking.confirmation_status || "",
     templateName: BOOKING_CONFIRMATION_TEMPLATE,
-    canSend: !sent && !closed && booking.contact_status === "contacted",
+    canSend: !sent && !closed && !customer.opted_out && !customer.mobile_bad && booking.contact_status === "contacted",
   };
 }
 
@@ -216,13 +223,15 @@ function staffPagePayload(kind, booking) {
   if (!booking) return null;
   const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id);
   if (!customer) return null;
-  const closed = !isActiveBooking(booking);
+  const unmarked = kind === "arrival" && unmarkedBookingFor(customer.id);
+  const closed = !isActiveBooking(booking) && !(unmarked && unmarked.id === booking.id);
   return {
     kind,
     closed,
     customer: {
       name: customer.name,
-      mobile: customer.mobile || "",
+      // A closed booking needs no call, so its link stops showing the number.
+      mobile: closed ? "" : customer.mobile || "",
       vehicle: vehicleLabel(customer),
     },
     booking: {
@@ -233,7 +242,7 @@ function staffPagePayload(kind, booking) {
       contactStatus: booking.contact_status || "",
       closed: closed,
     },
-    confirmation: confirmationPayload(booking),
+    confirmation: confirmationPayload(booking, customer),
     dealership: getUserSettings(customer.owner_id).dealership,
   };
 }
@@ -275,6 +284,11 @@ export function markStaffArrival(token, arrival) {
   const value = String(arrival || "");
   if (value !== "arrived" && value !== "not_arrived") {
     return { error: "Mark arrived or not_arrived", status: 400 };
+  }
+  const unmarked = unmarkedBookingFor(booking.customer_id);
+  if (unmarked && unmarked.id === booking.id) {
+    const updated = markLateArrival(booking, value);
+    return { ok: true, restartFollowUp: value === "not_arrived", page: staffPagePayload("arrival", updated), customerId: booking.customer_id };
   }
   if (!isActiveBooking(booking)) {
     return { ok: true, alreadySaved: true, page: staffPagePayload("arrival", booking), customerId: booking.customer_id };
@@ -472,6 +486,26 @@ export async function processStaffAlerts(now = appNow()) {
     }
   }
   return { bookingSent, todaySent, showupSent };
+}
+
+// Open bookings the team was never told about, for the CRM screens.
+export function failedTeamAlerts(ownerId) {
+  return db
+    .prepare(
+      `SELECT c.id, c.name, b.slot_date AS date, b.slot_time AS time, MAX(a.error) AS error
+       FROM staff_alert_log a JOIN bookings b ON b.id = a.booking_id JOIN customers c ON c.id = b.customer_id
+       WHERE c.owner_id = ? AND a.status = 'failed' AND b.status IN ('booked', 'confirmed')
+         AND (b.closed_at IS NULL OR b.closed_at = '') AND COALESCE(b.arrival, 'waiting') = 'waiting'
+         AND NOT EXISTS (SELECT 1 FROM staff_alert_log ok WHERE ok.booking_id = a.booking_id AND ok.kind = a.kind AND ok.status != 'failed')
+       GROUP BY b.id ORDER BY b.slot_date, b.slot_time`
+    )
+    .all(ownerId);
+}
+
+// Botspace can accept a message and report the failure later. The usual retry then picks it up.
+export function noteStaffDeliveryFailure(waId, reason) {
+  if (!waId) return;
+  db.prepare("UPDATE staff_alert_log SET status = 'failed', error = ? WHERE wa_id = ? AND status != 'failed'").run(reason, waId);
 }
 
 export async function afterCustomerBooked(bookingId) {

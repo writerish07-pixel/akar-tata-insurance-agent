@@ -1,7 +1,7 @@
 import { addDaysIso, diffDays, parseDate, toIso, todayIso } from "./csv.js";
 import { db, getUserSettings, nowIso } from "./db.js";
 import { dayClosed, openSlots, slotCounts, slotProblem, slotSettings } from "./slots.js";
-import { activeBookingFor, appNow } from "./staff-alerts.js";
+import { activeBookingFor, appNow, failedTeamAlerts } from "./staff-alerts.js";
 import { slotDateTime } from "./templates.js";
 import { recordVisit } from "./visits.js";
 import { whatsappStatus } from "./whatsapp.js";
@@ -119,9 +119,12 @@ export function createDesk(app) {
         if (active && active.status === "booked" && active.slot_date >= today && active.arrival !== "arrived") queues.push("confirm");
         if (active && active.arrival !== "arrived" && active.slot_date <= today) queues.push("arriving");
         const snoozed = customer.snooze_until && customer.snooze_until > today;
+        // Closed without anyone saying whether they came. Shown for two weeks, or until it is known.
+        const unmarked = !active && last && last.status === "lapsed" && last.arrival !== "arrived" && last.arrival !== "not_arrived" &&
+          last.slot_date >= addDaysIso(today, -14) && (customer.last_service || "") < last.slot_date ? last : null;
         const callable = !active && customer.mobile && !customer.mobile_bad && !snoozed;
         const callbackDue = Boolean(callable && customer.snooze_until);
-        if (callable && (callbackDue || noShow || status === "overdue")) queues.push("call");
+        if (callable && (callbackDue || noShow || unmarked || status === "overdue")) queues.push("call");
         if (chat.last_out && failed.has(chat.last_out) && chat.last_out > (customer.failed_done_id || 0)) queues.push("failed");
         return { customer, active, noShow, dueDate, days, status, chat, waiting, callbackDue, queues };
       });
@@ -188,7 +191,7 @@ export function createDesk(app) {
       .sort((a, b) => compare(a.key, b.key));
     const page = Math.max(1, Number(params.get("page")) || 1);
     const rows = picked.slice(0, page * PAGE_SIZE).map(({ item }) => rowFor(item));
-    return { counts: counts(items), rows, total: picked.length, date: todayIso(), customers: items.length };
+    return { counts: counts(items), rows, total: picked.length, date: todayIso(), customers: items.length, teamFailed: failedTeamAlerts(ownerId) };
   }
 
   const STATUS_FILTERS = {

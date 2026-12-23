@@ -18,7 +18,7 @@ import {
   sessionCookie,
   signJwt,
 } from "./auth.js";
-import { addDaysIso, diffDays, parseDate, toIso, todayIso, vehiclesFromCsv } from "./csv.js";
+import { addDaysIso, cleanMobile, diffDays, parseDate, toIso, todayIso, vehiclesFromCsv } from "./csv.js";
 import { assignOrphanRows, db, getSetting, getUserSettings, nowIso, setSetting, setUserSetting, transaction } from "./db.js";
 import { bookingClosedByCustomer, createDesk, isStopText, isStartText } from "./desk.js";
 import { looksLikeXlsx, sampleXlsxBuffer, vehiclesFromXlsx } from "./excel.js";
@@ -46,6 +46,7 @@ import {
   createTeamNumber,
   deleteTeamNumber,
   getStaffPage,
+  noteStaffDeliveryFailure,
   bookingConfirmationSent,
   isActiveBooking,
   latestBookingFor,
@@ -68,6 +69,7 @@ import {
   fillTemplate,
   firstName,
   manualDueTemplateName,
+  missedTemplateName,
   reminderClock,
   reminderSkipMessage,
   slotDateTime,
@@ -76,7 +78,7 @@ import {
   vehicleLabel,
 } from "./templates.js";
 import { listBotspaceApprovedTemplates, parseDeliveryUpdates, parseInbound, sendWhatsApp, verifyWebhook, webhookAllowed, webhookProtected, whatsappStatus } from "./whatsapp.js";
-import { closeFinishedVisits, staleAfterVisit } from "./visits.js";
+import { closeFinishedVisits, markLateArrival, staleAfterVisit, unmarkedBookingFor } from "./visits.js";
 import { workshopOwnerId } from "./workshop.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
@@ -346,6 +348,7 @@ function decorateCustomer(customer) {
   const delta = dueDate ? diffDays(today, dueDate) : null;
   const booking = bookingFor(customer.id);
   const noShow = booking ? null : noShowBookingFor(customer.id);
+  const unmarked = booking ? null : unmarkedBookingFor(customer.id);
   const latest = lastMessage(customer.id);
   const last = latest && latest.status === "failed" ? lastSuccessfulOutbound(customer.id) : latest;
   let status = "later";
@@ -367,6 +370,7 @@ function decorateCustomer(customer) {
     status,
     booking: publicBooking(booking),
     noShow: publicNoShow(noShow),
+    unmarkedVisit: unmarked ? { date: unmarked.slot_date, time: unmarked.slot_time } : null,
     lastReminder: last
       ? `${last.direction === "out" ? "WhatsApp" : "Reply"} · ${last.created_at.slice(0, 10)}`
       : "Not sent",
@@ -450,10 +454,15 @@ function listDue(ownerId, filter = "all", rows = allCustomers(ownerId)) {
   return visible.filter((row) => row.status === filter);
 }
 
+// A booking link works for a year. After half a year a new message gets a new link,
+// so every link a customer receives still has at least six months left.
+const LINK_DAYS = 365;
+const daysAgo = (days) => new Date(Date.now() - days * 86400000).toISOString();
+
 function ensureToken(customerId) {
   const existing = db
-    .prepare("SELECT token FROM booking_tokens WHERE customer_id = ? ORDER BY created_at DESC LIMIT 1")
-    .get(customerId);
+    .prepare("SELECT token FROM booking_tokens WHERE customer_id = ? AND created_at >= ? ORDER BY created_at DESC LIMIT 1")
+    .get(customerId, daysAgo(LINK_DAYS / 2));
   if (existing) return existing.token;
   const token = randomBytes(12).toString("hex");
   db.prepare("INSERT INTO booking_tokens (token, customer_id, created_at) VALUES (?, ?, ?)").run(
@@ -562,6 +571,19 @@ function remindedRecently(customerId) {
   return Boolean(last && Date.now() - Date.parse(last.sent_at) < RECENT_REMINDER_MS);
 }
 
+function remindedToday(customerId) {
+  const last = lastDueReminderSend(customerId);
+  return Boolean(last && indiaParts(new Date(last.sent_at)).date === indiaParts(new Date()).date);
+}
+
+// A step missed on its own day goes out the next day, unless something else was just sent.
+function catchUpTemplate(customer, dueDate, daysUntilDue) {
+  const name = missedTemplateName(daysUntilDue);
+  if (!name || dueReminderAlreadySent(customer.id, dueDate, name)) return "";
+  const last = lastDueReminderSend(customer.id);
+  return last && Date.now() - Date.parse(last.sent_at) < 24 * 60 * 60 * 1000 ? "" : name;
+}
+
 function reminderPlan(customer, { manual = false } = {}) {
   const dueDate = dueDateFor(customer, Number(getUserSettings(customer.owner_id).serviceIntervalDays || 180));
   const skip = (reason, daysUntilDue = null) => ({ skip: true, reason, templateName: "", dueDate, daysUntilDue });
@@ -573,7 +595,7 @@ function reminderPlan(customer, { manual = false } = {}) {
   const daysUntilDue = dueDate ? diffDays(todayIso(), dueDate) : null;
   const templateName = manual
     ? manualDueTemplateName(daysUntilDue, templateChoices(customer.owner_id))
-    : dueTemplateName(daysUntilDue);
+    : dueTemplateName(daysUntilDue) || catchUpTemplate(customer, dueDate, daysUntilDue);
   if (!templateName) return skip("no-matching-step", daysUntilDue);
   return { skip: false, reason: "", templateName, dueDate, daysUntilDue };
 }
@@ -581,7 +603,7 @@ function reminderPlan(customer, { manual = false } = {}) {
 const remindersInFlight = new Set();
 
 // once: do not repeat a step already sent. automatic: also obey the retry limit.
-async function sendReminder(customer, campaignId = null, { once = false, manual = false, automatic = false, notRecently = false } = {}) {
+async function sendReminder(customer, campaignId = null, { once = false, manual = false, automatic = false, notRecently = false, notToday = false } = {}) {
   const plan = reminderPlan(customer, { manual });
   const skipped = (reason, templateName = "") => ({
     ok: false,
@@ -594,6 +616,7 @@ async function sendReminder(customer, campaignId = null, { once = false, manual 
   });
   if (plan.skip) return skipped(plan.reason);
   if (once && dueReminderAlreadySent(customer.id, plan.dueDate, plan.templateName)) return skipped("already-sent", plan.templateName);
+  if (notToday && remindedToday(customer.id)) return skipped("sent-today", plan.templateName);
   if (notRecently && remindedRecently(customer.id)) return skipped("recently-sent", plan.templateName);
   if (automatic && !automaticRetryAllowed(customer.id, plan.dueDate, plan.templateName)) return skipped("retry-later", plan.templateName);
   if (remindersInFlight.has(customer.id)) return skipped("sending", plan.templateName);
@@ -631,11 +654,11 @@ function replyWindow(customerId) {
 
 async function restartCustomerFollowUp(customer) {
   const plan = reminderPlan(customer, { manual: true });
-  if (!plan.skip) return sendReminder(customer, null, { once: true, manual: true });
-  if (plan.reason !== "no-matching-step") return { ok: false, skipped: true, reason: plan.reason, templateName: "" };
-  if (whatsappStatus().live && !replyWindow(customer.id).open) {
-    return { ok: false, skipped: true, reason: plan.reason, templateName: "" };
-  }
+  const skipped = { ok: false, skipped: true, reason: plan.reason, templateName: "", error: reminderSkipMessage(plan.reason, plan.daysUntilDue) };
+  // They missed the visit, so the same reminder may go again. Only never twice in one day.
+  if (!plan.skip) return sendReminder(customer, null, { manual: true, notToday: true });
+  if (plan.reason !== "no-matching-step") return skipped;
+  if (whatsappStatus().live && !replyWindow(customer.id).open) return skipped;
   const token = ensureToken(customer.id);
   const result = await sendToCustomer(
     customer,
@@ -656,6 +679,10 @@ async function sendBookingConfirmation(customer, booking) {
       status: latest.confirmation_status || "already_sent",
       templateName: BOOKING_CONFIRMATION_TEMPLATE,
     };
+  }
+  const blocked = customer.opted_out ? "opted-out" : customer.mobile_bad ? "wrong-number" : customer.mobile ? "" : "no-mobile";
+  if (blocked) {
+    return { ok: false, skipped: true, reason: blocked, mode: whatsappStatus().mode, status: "skipped", error: reminderSkipMessage(blocked), templateName: BOOKING_CONFIRMATION_TEMPLATE };
   }
   const variables = confirmationTemplateVariables({
     customer,
@@ -737,6 +764,13 @@ function repairFollowUpTimes() {
   }
 }
 
+// Older uploads kept numbers as 098290... or 9198290..., which WhatsApp and search trip over.
+function repairMobiles() {
+  const rows = db.prepare("SELECT id, mobile FROM customers WHERE mobile != '' AND length(mobile) != 10").all();
+  const save = db.prepare("UPDATE customers SET mobile = ? WHERE id = ?");
+  transaction(() => rows.forEach((row) => cleanMobile(row.mobile) !== row.mobile && save.run(cleanMobile(row.mobile), row.id)));
+}
+
 async function sendTwoHourReminder(customer, booking) {
   const variables = twoHourTemplateVariables({ customer, time: booking.slot_time });
   const result = await sendToCustomer(customer, {
@@ -775,7 +809,7 @@ async function sendDueTwoHourReminders(now) {
     if (now >= slotDateTime(booking.slot_date, booking.slot_time)) continue;
     if (booking.follow_up_last_at && Date.now() - Date.parse(booking.follow_up_last_at) < 5 * 60 * 1000) continue;
     const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id);
-    if (!customer || !customer.mobile || customer.mobile_bad) continue;
+    if (!customer || !customer.mobile || customer.mobile_bad || customer.opted_out) continue;
     await sendTwoHourReminder(customer, booking);
   }
 }
@@ -804,7 +838,9 @@ async function processFollowUps(now = reminderClock()) {
       .all(ownerId);
     for (const row of customers) {
       const dueDate = dueDateFor(row, interval);
-      if (!dueDate || !dueTemplateName(diffDays(today, dueDate))) continue;
+      if (!dueDate) continue;
+      const days = diffDays(today, dueDate);
+      if (!dueTemplateName(days) && !missedTemplateName(days)) continue;
       // Read again: the customer may have booked while earlier messages were going out.
       const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(row.id);
       if (customer) await sendReminder(customer, null, { once: true, automatic: true });
@@ -1224,7 +1260,7 @@ async function handleApi(req, res, url) {
 
   const bookMatch = pathname.match(/^\/api\/book\/([a-f0-9]+)(\/change|\/cancel)?$/);
   if (bookMatch) {
-    const row = db.prepare("SELECT * FROM booking_tokens WHERE token = ?").get(bookMatch[1]);
+    const row = db.prepare("SELECT * FROM booking_tokens WHERE token = ? AND created_at >= ?").get(bookMatch[1], daysAgo(LINK_DAYS));
     const customer = row && db.prepare("SELECT * FROM customers WHERE id = ?").get(row.customer_id);
     if (!customer) {
       send(res, 404, { error: "Booking link is not valid" });
@@ -1835,12 +1871,13 @@ async function handleApi(req, res, url) {
       send(res, 404, { error: "This customer has no booking to confirm" });
       return;
     }
-    if (booking.status === "confirmed") {
+    // Confirmed, but the WhatsApp did not go: pressing again sends only the message.
+    const again = booking.status === "confirmed";
+    if (again && bookingAlreadyReceivedConfirmation(customer, booking)) {
       send(res, 409, { error: "This booking is already confirmed" });
       return;
     }
-    const stamp = nowIso();
-    db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(stamp, booking.id);
+    if (!again) db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(nowIso(), booking.id);
     const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
     const alreadySent = bookingAlreadyReceivedConfirmation(customer, updated);
     const result = alreadySent
@@ -1854,6 +1891,7 @@ async function handleApi(req, res, url) {
       : await sendBookingConfirmation(customer, updated);
     send(res, 200, {
       ok: result.ok,
+      again,
       mode: result.mode,
       status: result.status,
       error: result.ok ? "" : result.error || "The confirmation WhatsApp was not sent.",
@@ -1873,7 +1911,8 @@ async function handleApi(req, res, url) {
       send(res, 404, { error: "Customer not found" });
       return;
     }
-    const booking = bookingFor(customer.id);
+    const open = bookingFor(customer.id);
+    const booking = open || unmarkedBookingFor(customer.id);
     if (!booking) {
       send(res, 404, { error: "This customer has no booked slot" });
       return;
@@ -1884,15 +1923,25 @@ async function handleApi(req, res, url) {
       send(res, 400, { error: "Arrival must be arrived, not_arrived, or waiting" });
       return;
     }
+    if (!open && arrival === "waiting") {
+      send(res, 409, { error: "This booking is closed" });
+      return;
+    }
+    if (!open) markLateArrival(booking, arrival);
     if (arrival === "not_arrived") {
-      closeNoShow(booking);
-      await restartCustomerFollowUp(customer);
+      if (open) closeNoShow(booking);
+      const reminder = await restartCustomerFollowUp(customer);
       const latest = latestBookingFor(customer.id);
       send(res, 200, {
         ok: true,
+        reminder: { sent: reminder.ok, mode: reminder.mode || "", error: reminder.ok ? "" : reminder.error || "" },
         booking: publicBooking(latest),
         customer: decorateCustomer(customer),
       });
+      return;
+    }
+    if (!open) {
+      send(res, 200, { ok: true, booking: publicBooking(latestBookingFor(customer.id)), customer: decorateCustomer(ownedCustomer(user, customer.id)) });
       return;
     }
     db.prepare("UPDATE bookings SET arrival = ?, arrived_at = ? WHERE id = ?").run(
@@ -1911,7 +1960,8 @@ async function handleApi(req, res, url) {
       send(res, 404, { error: "Customer not found" });
       return;
     }
-    const result = await sendReminder(customer, null, { manual: true });
+    const body = parseJson(await readBody(req));
+    const result = await sendReminder(customer, null, { manual: true, notToday: !body.again });
     send(res, 200, {
       result,
       templateName: result.templateName || "",
@@ -2124,7 +2174,10 @@ const DELIVERY_ORDER = ["accepted", "sent", "delivered", "read"];
 
 function applyDeliveryUpdate(update) {
   const message = db.prepare("SELECT * FROM messages WHERE wa_id = ? AND direction = 'out' ORDER BY id DESC LIMIT 1").get(update.waId);
-  if (!message) return;
+  if (!message) {
+    if (update.status === "failed") noteStaffDeliveryFailure(update.waId, update.failedReason || "WhatsApp delivery failed.");
+    return;
+  }
   if (update.status !== "failed") {
     // Updates can arrive out of order. "Read" must not fall back to "delivered".
     if (DELIVERY_ORDER.indexOf(update.status) > DELIVERY_ORDER.indexOf(message.status)) {
@@ -2134,6 +2187,13 @@ function applyDeliveryUpdate(update) {
   }
   if (message.status === "failed") return;
   db.prepare("UPDATE messages SET status = 'failed', error = ? WHERE id = ?").run(update.failedReason || "WhatsApp delivery failed.", message.id);
+  // The customer never got the confirmation, so staff can send it again.
+  if (message.template_name === BOOKING_CONFIRMATION_TEMPLATE) {
+    db.prepare(
+      `UPDATE bookings SET confirmation_sent_at = NULL, confirmation_status = 'failed'
+       WHERE id = (SELECT MAX(id) FROM bookings WHERE customer_id = ? AND created_at <= ?)`
+    ).run(message.customer_id, message.created_at);
+  }
   const step =
     message.template_name &&
     db
@@ -2173,6 +2233,7 @@ if (admin) assignOrphanRows(admin.id);
 seedWorkshop();
 closeFinishedVisits();
 repairFollowUpTimes();
+repairMobiles();
 // A restart in the middle of a campaign: pressing Send again reaches only the customers who were missed.
 db.prepare("UPDATE campaigns SET status = 'stopped' WHERE status = 'sending'").run();
 

@@ -4,22 +4,38 @@ import {
   slot, stampDate, stampTime, telLink, templateLabel, time, toast, todayIso,
 } from "../ui.js";
 
+function askAgain() {
+  return new Promise((resolve) => {
+    const box = dialog("Send another reminder?", html`<p>This customer already got a reminder today.</p>`, { submit: "Send again", onSubmit: () => resolve(true) });
+    box.addEventListener("close", () => resolve(false));
+  });
+}
+
 export async function remind(id) {
-  const { result } = await post(`/api/customers/${id}/remind`);
+  let { result } = await post(`/api/customers/${id}/remind`);
+  if (result.reason === "sent-today") {
+    if (!(await askAgain())) return;
+    ({ result } = await post(`/api/customers/${id}/remind`, { again: true }));
+  }
   if (!result.ok) throw new Error(result.error || "The reminder was not sent.");
   toast(result.mode === "local" ? "Reminder saved here. WhatsApp is not connected, so it was not sent." : "Reminder sent.");
 }
 
 export async function confirmBooking(id) {
   const result = await post(`/api/customers/${id}/confirm-booking`);
-  if (!result.ok) toast(`Booking confirmed, but the WhatsApp was not sent. ${result.error}`, true);
+  const local = result.mode === "local";
+  if (result.again && !result.ok) toast(`The WhatsApp was not sent. ${result.error}`, true);
+  else if (result.again) toast(local ? "WhatsApp is not connected, so no message was sent." : "Confirmation WhatsApp sent.");
+  else if (!result.ok) toast(`Booking confirmed, but the WhatsApp was not sent. ${result.error}`, true);
   else if (result.alreadySent) toast("Booking confirmed. The customer already had the WhatsApp.");
-  else toast(result.mode === "local" ? "Booking confirmed. WhatsApp is not connected, so no message was sent." : "Booking confirmed and WhatsApp sent.");
+  else toast(local ? "Booking confirmed. WhatsApp is not connected, so no message was sent." : "Booking confirmed and WhatsApp sent.");
 }
 
 export async function markArrival(id, arrival) {
-  await post(`/api/customers/${id}/arrival`, { arrival });
-  toast({ arrived: "Marked as arrived.", not_arrived: "Marked as did not come. Reminders start again.", waiting: "Changed back to waiting." }[arrival]);
+  const { reminder } = await post(`/api/customers/${id}/arrival`, { arrival });
+  if (arrival !== "not_arrived") return toast(arrival === "arrived" ? "Marked as arrived." : "Changed back to waiting.");
+  if (!reminder.sent) return toast(`Marked as did not come. No new WhatsApp was sent. ${reminder.error}`, true);
+  toast(reminder.mode === "local" ? "Marked as did not come. WhatsApp is not connected, so no reminder was sent." : "Marked as did not come. A new reminder was sent.");
 }
 
 export async function bookDialog(id, name, { viaCall = false, moving = false, day = "", clock = "", onDone } = {}) {
@@ -106,7 +122,7 @@ function callDialog(customer, result, onDone) {
     callback: ["Call back later", html`<label class="field">Call again on <input type="date" name="callbackOn" required min="${addDays(todayIso(), 1)}" value="${addDays(todayIso(), 2)}"></label>${note}`, "Save"],
     serviced_elsewhere: ["Serviced elsewhere", html`<label class="field">When was it serviced? <input type="date" name="servicedOn" required max="${todayIso()}" value="${todayIso()}"></label><p class="help">The next service is counted from this date.</p>${note}`, "Save"],
     wrong_number: ["Wrong number", html`<p>No WhatsApp will go to ${mobile(customer.mobile)} until someone corrects it.</p>${note}`, "Mark as wrong"],
-    stop: ["Do not message", html`<p>${customer.name} will get no more service reminders on WhatsApp. You can turn them back on here at any time.</p>${note}`, "Stop messages"],
+    stop: ["Do not message", html`<p>${customer.name} will get no more reminders or booking messages on WhatsApp. You can turn them back on here at any time.</p>${note}`, "Stop messages"],
   };
   const [title, content, submit] = forms[result];
   dialog(title, content, {
@@ -138,6 +154,10 @@ function eventText(event) {
 export function bookingBox(row) {
   const booking = row.booking;
   if (!booking) {
+    if (row.unmarkedVisit) {
+      return html`<div class="slot-box"><strong class="urgent">Did they come?</strong><br>${capital(slot(row.unmarkedVisit))} was never marked, so it was closed and reminders are on again.
+        <div class="row"><button type="button" class="sec" data-do="arrived">They came</button><button type="button" class="sec" data-do="missed">Did not come</button></div></div>`;
+    }
     if (!row.noShow) return "";
     return html`<div class="slot-box"><strong class="urgent">Did not come</strong><br>${capital(slot(row.noShow))}</div>`;
   }
@@ -145,19 +165,23 @@ export function bookingBox(row) {
   const past = booking.date < todayIso();
   const started = booking.date <= todayIso();
   const state = arrived ? "Arrived" : booking.status === "confirmed" ? "Confirmed" : "Booked, not confirmed yet";
+  const canMessage = row.mobile && !row.optedOut && !row.mobileBad;
+  const unsent = booking.status === "confirmed" && !arrived && !past && !row.bookingConfirmation?.sent;
   const facts = [
+    unsent && (canMessage ? "The confirmation WhatsApp has not reached the customer" : "No confirmation WhatsApp, because messages are stopped"),
     booking.transport === "pickup" && "Collect the car from home",
     booking.contactStatus === "contacted" && "The team has called the customer",
     booking.contactStatus === "not_contacted" && "The team could not reach the customer",
     row.bookingConfirmation?.sent && "Confirmation WhatsApp sent",
     row.twoHourReminder?.sent && "2-hour reminder sent",
-    !arrived && !row.twoHourReminder?.sent && row.twoHourReminder?.scheduledAt && !past && `2-hour reminder at ${stampTime(row.twoHourReminder.scheduledAt)}`,
+    !arrived && !row.twoHourReminder?.sent && row.twoHourReminder?.scheduledAt && !past && canMessage && `2-hour reminder at ${stampTime(row.twoHourReminder.scheduledAt)}`,
   ].filter(Boolean);
   return html`<div class="slot-box">
     <strong>${capital(slot(booking))}</strong><br>${state}
     ${facts.map((fact) => html`<br><span class="small soft">${fact}</span>`)}
     <div class="row">
       ${!arrived && booking.status !== "confirmed" && !past ? html`<button type="button" class="pri" data-do="confirm">Confirm booking</button>` : ""}
+      ${unsent && canMessage ? html`<button type="button" class="pri" data-do="confirm">Send confirmation WhatsApp</button>` : ""}
       ${!arrived && started ? html`<button type="button" class="${booking.status === "confirmed" || past ? "pri" : "sec"}" data-do="arrived">Arrived</button>` : ""}
       ${!arrived && started ? html`<button type="button" class="sec" data-do="missed">Did not come</button>` : ""}
       ${arrived ? html`<button type="button" class="sec" data-do="unarrive">Undo arrived</button>` : ""}
@@ -252,7 +276,7 @@ export function customerPanel(root, { admin, chat = false, onChange, onClose } =
     arrived: (button) => run(button, () => markArrival(id, "arrived")),
     unarrive: (button) => run(button, () => markArrival(id, "waiting")),
     missed: () =>
-      dialog("Did not come", html`<p>This frees the booking. ${record.customer.name} gets a new service reminder with a booking link.</p>`, {
+      dialog("Did not come", html`<p>This frees the booking. The app then sends ${record.customer.name} a new service reminder, and tells you if it could not.</p>`, {
         submit: "Mark as did not come",
         onSubmit: async () => {
           await markArrival(id, "not_arrived");
@@ -312,13 +336,14 @@ export function customerPanel(root, { admin, chat = false, onChange, onClose } =
 
 export function problemDialog(row, onDone) {
   const problem = row.sendProblem;
+  const confirmation = row.booking?.status === "confirmed" && problem.templateName === "booking_confirmed_jaipur";
   const box = dialog(
     `Message to ${row.name} failed`,
     html`<dl class="facts"><dt>Message</dt><dd>${problem.templateName ? templateLabel(problem.templateName) : "Typed reply"}</dd>
       <dt>When</dt><dd>${stampDate(problem.at)}, ${stampTime(problem.at)}</dd><dt>Number</dt><dd>${mobile(row.mobile)}</dd><dt>Reason</dt><dd>${problem.error}</dd></dl>
       <div class="chips"><a class="chip" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${telLink(row.mobile)}">Call instead</a>
       <button type="button" class="chip" data-do="number">Correct number</button>
-      ${row.booking ? "" : html`<button type="button" class="chip" data-do="again">Send again</button>`}
+      ${row.booking && !confirmation ? "" : html`<button type="button" class="chip" data-do="again">Send again</button>`}
       <button type="button" class="chip" data-do="clear">Clear from list</button></div>`
   );
   const after = () => {
@@ -331,7 +356,7 @@ export function problemDialog(row, onDone) {
       editDialog(row, { focus: "mobile", onDone });
     },
     again: (button) => busy(button, async () => {
-      await remind(row.id);
+      await (confirmation ? confirmBooking(row.id) : remind(row.id));
       after();
     }),
     clear: (button) => busy(button, async () => {
