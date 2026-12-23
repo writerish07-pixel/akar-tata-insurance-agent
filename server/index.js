@@ -100,7 +100,7 @@ const APP_TEMPLATE_NAMES = [
   "service_due_today",
   BOOKING_CONFIRMATION_TEMPLATE,
   "service_booking_2_hour",
-  "staff_booking_alert",
+  "service_booking_confirmed",
   "staff_booking_today",
   "staff_booking_showup",
 ];
@@ -524,21 +524,31 @@ function markDueReminderSent(customerId, dueDate, templateName) {
 }
 
 // Every WhatsApp to a customer goes through here, so a made-up sample customer never gets a real one.
+function customerStillHere(customerId) {
+  return Boolean(db.prepare("SELECT id FROM customers WHERE id = ?").get(customerId));
+}
+
+// Every WhatsApp to a customer goes through here, so a made-up sample customer never gets a real one.
 async function sendToCustomer(customer, message, record = {}) {
+  if (!customerStillHere(customer.id)) {
+    return { ok: false, skipped: true, reason: "missing", mode: whatsappStatus().mode, status: "skipped", waId: "", error: "Customer not found" };
+  }
   if (customer.source === "sample" && whatsappStatus().live) {
     return { ok: false, skipped: true, reason: "sample", mode: "live", status: "skipped", waId: "", error: reminderSkipMessage("sample") };
   }
   const result = await sendWhatsApp({ mobile: customer.mobile, ...message });
-  recordMessage({
-    customerId: customer.id,
-    direction: "out",
-    body: message.body,
-    waId: result.waId,
-    status: result.status,
-    templateName: message.templateName,
-    error: result.error,
-    ...record,
-  });
+  if (customerStillHere(customer.id)) {
+    recordMessage({
+      customerId: customer.id,
+      direction: "out",
+      body: message.body,
+      waId: result.waId,
+      status: result.status,
+      templateName: message.templateName,
+      error: result.error,
+      ...record,
+    });
+  }
   return result;
 }
 
@@ -635,6 +645,7 @@ async function sendReminder(customer, campaignId = null, { once = false, manual 
       },
       { bookingToken: token, campaignId }
     );
+    if (!customerStillHere(customer.id)) return skipped("missing", plan.templateName);
     if (result.ok) markDueReminderSent(customer.id, plan.dueDate, plan.templateName);
     else noteReminderFailure(customer.id, plan.dueDate, plan.templateName, { final: result.uncertain });
     return { ...result, templateName: plan.templateName, skipped: false };

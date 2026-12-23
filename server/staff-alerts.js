@@ -8,7 +8,7 @@ import { workshopOwnerId } from "./workshop.js";
 
 export const STAFF_TEMPLATES = {
   booking: {
-    name: "staff_booking_alert",
+    name: "service_booking_confirmed",
     body: "Hello team, a customer booked a service slot. Customer {{1}}, mobile {{2}}, vehicle {{3}}, date {{4}}, time {{5}}. Open this link to confirm whether you have contacted the customer: {{6}}. Akar Tata, Jaipur, Rajasthan",
   },
   today: {

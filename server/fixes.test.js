@@ -571,10 +571,12 @@ test("team WhatsApp failures show to CRM staff, late failures included", async (
   const { id } = await booked(app, "TEA1", at(20));
   const seen = async () => (await app.call("GET", "/api/today", null, { token })).data.teamFailed.map((row) => row.id);
   assert.deepEqual(await seen(), []);
-  const [alert] = app.sql("SELECT wa_id FROM staff_alert_log");
+  const [alert] = app.sql("SELECT wa_id, template_name FROM staff_alert_log");
   assert.ok(alert.wa_id);
+  assert.equal(alert.template_name, "service_booking_confirmed");
   await app.call("POST", "/webhooks/whatsapp", { event: "delivery-update", id: alert.wa_id, messageId: alert.wa_id, status: "failed", failedReason: "Not on WhatsApp" });
   assert.deepEqual(await seen(), [id]);
+  assert.equal(app.sql("SELECT template_name FROM staff_alert_log")[0].template_name, "service_booking_confirmed");
 });
 
 test("mobile numbers are saved as 10 digits, old ones included", async (t) => {
@@ -602,4 +604,47 @@ test("old links stop working and a closed booking hides the number", async (t) =
   assert.notEqual(await app.link(id), link, "a new message carries a fresh link");
   age(366);
   assert.equal((await app.call("GET", `/api/book/${link}`)).status, 404);
+});
+
+test("admin and CRM staff can delete a customer and the related desk records", async (t) => {
+  const app = await desk(t);
+  await app.call("DELETE", "/api/import/sample");
+  await app.call("POST", "/api/team-numbers", { name: "Floor", mobile: "9000000101" });
+  await app.call("POST", "/api/users", { userId: "crm-one", password: "staff-pass", role: "user" });
+  const { token: staffToken } = (await app.call("POST", "/api/login", { userId: "crm-one", password: "staff-pass" })).data;
+
+  const staffCustomer = await booked(app, "DEL1", at(20), "9876512201");
+  await app.call("POST", `/api/customers/${staffCustomer.id}/remind`);
+  await app.call("POST", "/api/dev/inbound", { customerId: staffCustomer.id, text: "Please call me" });
+  await app.call("POST", `/api/customers/${staffCustomer.id}/call`, { result: "no_answer" });
+  const staffLink = app.sql("SELECT contact_token AS k FROM bookings WHERE customer_id = ?", staffCustomer.id)[0].k;
+  assert.ok(app.sql("SELECT id FROM messages WHERE customer_id = ?", staffCustomer.id).length);
+  assert.ok(app.sql("SELECT id FROM bookings WHERE customer_id = ?", staffCustomer.id).length);
+  assert.ok(app.sql("SELECT id FROM staff_alert_log WHERE customer_id = ?", staffCustomer.id).length);
+
+  const unsigned = await app.call("DELETE", `/api/customers/${staffCustomer.id}`, null, { token: "" });
+  assert.equal(unsigned.status, 401);
+
+  const removed = await app.call("DELETE", `/api/customers/${staffCustomer.id}`, null, { token: staffToken });
+  assert.equal(removed.status, 200);
+  assert.equal(removed.data.ok, true);
+  assert.equal((await app.call("GET", `/api/customers/${staffCustomer.id}`)).status, 404);
+  assert.equal((await app.call("GET", `/api/customers?q=DEL1`)).data.rows.length, 0);
+  assert.equal((await app.call("GET", "/api/today?q=DEL1")).data.rows.length, 0);
+  assert.equal((await app.call("GET", `/api/bookings?from=${at(20)}`)).data.days.some((day) => day.bookings.some((car) => car.customerId === staffCustomer.id)), false);
+  assert.equal((await app.call("GET", "/api/chats?view=all&q=DEL1")).data.chats.length, 0);
+  assert.equal((await app.call("GET", "/api/campaigns")).data.audiences.all.total, 0);
+  assert.equal((await app.call("GET", `/api/book/${staffCustomer.link}`)).status, 404);
+  assert.equal((await app.call("GET", `/api/staff/contact/${staffLink}`)).status, 404);
+  for (const table of ["messages", "bookings", "booking_tokens", "staff_alert_log", "due_reminder_sends", "reminder_attempts", "call_logs", "thread_reads"]) {
+    assert.equal(app.sql(`SELECT COUNT(*) AS n FROM ${table} WHERE customer_id = ?`, staffCustomer.id)[0].n, 0, table);
+  }
+  await app.call("POST", "/api/dev/run-followups", { now: `${today}T06:00:00Z` });
+  assert.equal(app.sql("SELECT id FROM messages WHERE customer_id = ?", staffCustomer.id).length, 0);
+
+  const adminCustomer = await booked(app, "DEL2", at(21), "9876512202");
+  const adminRemoved = await app.call("DELETE", `/api/customers/${adminCustomer.id}`);
+  assert.equal(adminRemoved.status, 200);
+  assert.equal((await app.call("GET", `/api/customers/${adminCustomer.id}`)).status, 404);
+  assert.equal((await app.find("DEL2")), undefined);
 });

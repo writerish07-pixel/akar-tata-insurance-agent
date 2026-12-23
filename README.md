@@ -39,7 +39,7 @@ Data is kept in a SQLite database, by default `data/service-desk.sqlite`. On a n
 - **Today**: one list of the customers who need someone now, most urgent first: waiting for a reply, bookings to confirm, arriving today, overdue calls, failed messages
 - **Bookings**: the week by day and time, with free places, confirm, arrival, move and cancel
 - **Chats**: customer replies, who is handling each one, ready answers, booking link
-- **Customers**: search, filter by service status, Excel or CSV upload, sample download, add and edit
+- **Customers**: search, filter by service status, Excel or CSV upload, sample download, add, edit and delete
 - **Send reminders**: one campaign to a whole group, with the number who would get it before sending
 - **Messages** (admin): preview of the reminder for a customer, and which WhatsApp templates are approved
 - **Users** (admin): admin and CRM staff accounts. The last active admin cannot be turned off, demoted or deleted

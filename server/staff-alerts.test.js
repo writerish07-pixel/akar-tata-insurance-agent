@@ -116,9 +116,10 @@ async function startMockBotspace({ rejectStaff = false } = {}) {
       res.end(JSON.stringify({ data: { _id: "msg-staff", failed: false } }));
       return;
     }
-    if (state.rejectStaff && String(body.templateId || "").startsWith("staff_")) {
+    const templateId = String(body.templateId || "");
+    if (state.rejectStaff && (templateId === "service_booking_confirmed" || templateId.startsWith("staff_"))) {
       res.writeHead(400, { "Content-Type": "application/json" });
-      res.end(JSON.stringify({ message: "Template staff_booking_alert is not approved", statusCode: 400 }));
+      res.end(JSON.stringify({ message: "Template service_booking_confirmed is not approved", statusCode: 400 }));
       return;
     }
     res.writeHead(200, { "Content-Type": "application/json" });
@@ -238,7 +239,7 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     let log = alertLog(dbPath);
     const bookingAlerts = log.filter((row) => row.kind === "booking");
     assert.equal(bookingAlerts.length, 2);
-    assert.equal(bookingAlerts[0].template_name, "staff_booking_alert");
+    assert.equal(bookingAlerts[0].template_name, "service_booking_confirmed");
     assert.equal(bookingAlerts[0].status, "recorded");
     assert.match(bookingAlerts[0].body, /Hello team, a customer booked a service slot/);
     assert.match(bookingAlerts[0].body, /\/staff\/contact\//);
@@ -508,7 +509,7 @@ test("booking still succeeds when no team numbers are saved", async () => {
   }
 });
 
-test("live booking sends staff_booking_alert to every saved team number", async () => {
+test("live booking sends service_booking_confirmed to every saved team number", async () => {
   const mock = await startMockBotspace();
   const { child, base, dbPath } = await startDesk({
     BOTSPACE_API_KEY: "test-key",
@@ -544,8 +545,10 @@ test("live booking sends staff_booking_alert to every saved team number", async 
     });
     assert.equal(booked.response.status, 200);
 
-    const staffSends = mock.received.filter((item) => item.body && item.body.templateId === "staff_booking_alert");
+    const staffSends = mock.received.filter((item) => item.body && item.body.templateId === "service_booking_confirmed");
     assert.equal(staffSends.length, 2);
+    assert.equal(mock.received.some((item) => item.body && item.body.templateId === "staff_booking_alert"), false);
+    assert.equal(mock.received.some((item) => item.body && item.body.templateId === "booking_confirmed_jaipur"), false);
     assert.deepEqual(
       staffSends.map((item) => item.body.phone).sort(),
       ["+918890589911", "+919000000199"]
@@ -555,6 +558,7 @@ test("live booking sends staff_booking_alert to every saved team number", async 
 
     const log = alertLog(dbPath).filter((row) => row.kind === "booking");
     assert.equal(log.length, 2);
+    assert.equal(log.every((row) => row.template_name === "service_booking_confirmed"), true);
     assert.equal(log.every((row) => row.status === "sent"), true);
 
     const after = await json(base, "/api/dashboard", { token: adminToken });
@@ -600,25 +604,29 @@ test("failed staff booking WhatsApp is recorded and retried", async () => {
 
     const failedLog = alertLog(dbPath).filter((row) => row.kind === "booking");
     assert.equal(failedLog.length, 1);
+    assert.equal(failedLog[0].template_name, "service_booking_confirmed");
     assert.equal(failedLog.every((row) => row.status === "failed"), true);
     assert.match(failedLog[0].error, /not approved/);
+    assert.equal(mock.received.some((item) => item.body && item.body.templateId === "service_booking_confirmed"), true);
+    assert.equal(mock.received.some((item) => item.body && item.body.templateId === "staff_booking_alert"), false);
 
     const afterFail = await json(base, "/api/dashboard", { token: adminToken });
     assert.equal(afterFail.data.stats.staffAlertsSent, 0);
     assert.equal(afterFail.data.stats.staffAlertsFailed, 1);
     assert.equal(afterFail.data.staffAlertSends[0].status, "failed");
+    assert.equal(afterFail.data.staffAlertSends[0].templateName, "service_booking_confirmed");
     assert.match(afterFail.data.staffAlertSends[0].error, /not approved/);
     assert.equal(afterFail.data.staffAlertSends[0].teamName, "cre");
 
     mock.state.rejectStaff = false;
     await json(base, "/api/dev/staff-alerts", { method: "POST" });
     const retried = alertLog(dbPath).filter((row) => row.kind === "booking");
-    assert.equal(retried.some((row) => row.status === "sent" && row.mobile === "918890589911"), true);
+    assert.equal(retried.some((row) => row.status === "sent" && row.mobile === "918890589911" && row.template_name === "service_booking_confirmed"), true);
 
     const afterRetry = await json(base, "/api/dashboard", { token: adminToken });
     assert.equal(afterRetry.data.stats.staffAlertsSent, 1);
     assert.equal(afterRetry.data.stats.staffAlertsFailed, 0);
-    assert.equal(afterRetry.data.staffAlertSends.some((item) => item.status === "sent"), true);
+    assert.equal(afterRetry.data.staffAlertSends.some((item) => item.status === "sent" && item.templateName === "service_booking_confirmed"), true);
 
     const contactToken = tokenFromUrl(retried.find((row) => row.status === "sent").staff_url, "/staff/contact");
     const contacted = await json(base, `/api/staff/contact/${contactToken}`, {
@@ -639,3 +647,70 @@ test("failed staff booking WhatsApp is recorded and retried", async () => {
     mock.server.close();
   }
 });
+
+test("desk staff book sends service_booking_confirmed to every saved team number", async () => {
+  const mock = await startMockBotspace();
+  const { child, base, dbPath } = await startDesk({
+    BOTSPACE_API_KEY: "test-key",
+    BOTSPACE_CHANNEL_ID: "test-channel",
+    BOTSPACE_BASE_URL: `http://127.0.0.1:${mock.port}`,
+    BOTSPACE_DELIVERY_WAIT_MS: "0",
+    STAFF_ALERT_RETRY_MS: "0",
+  });
+  try {
+    const login = await json(base, "/api/login", {
+      method: "POST",
+      body: { userId: "desk-admin", password: "local-test-pass" },
+    });
+    const adminToken = login.data.token;
+    await json(base, "/api/team-numbers", {
+      method: "POST",
+      token: adminToken,
+      body: { name: "cre", mobile: "8890589911" },
+    });
+    await json(base, "/api/team-numbers", {
+      method: "POST",
+      token: adminToken,
+      body: { name: "Floor lead", mobile: "9000000199" },
+    });
+    await importCustomer(base, adminToken);
+    const dashboard = await json(base, "/api/dashboard", { token: adminToken });
+    const customer = dashboard.data.customers.find((row) => row.mobile);
+    const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });
+    const slots = await json(base, `/api/book/${preview.data.token}`);
+    const booked = await json(base, `/api/customers/${customer.id}/book`, {
+      method: "POST",
+      token: adminToken,
+      body: { date: slots.data.slots.days[0], time: slots.data.slots.times[0] },
+    });
+    assert.equal(booked.response.status, 200);
+
+    const staffSends = mock.received.filter((item) => item.body && item.body.templateId === "service_booking_confirmed");
+    assert.equal(staffSends.length, 2);
+    assert.equal(mock.received.some((item) => item.body && item.body.templateId === "staff_booking_alert"), false);
+    assert.deepEqual(
+      staffSends.map((item) => item.body.phone).sort(),
+      ["+918890589911", "+919000000199"]
+    );
+    assert.equal(staffSends[0].body.variables.length, 6);
+    assert.match(staffSends[0].body.variables[5], /\/staff\/contact\//);
+    assert.equal(staffSends.some((item) => item.body.phone === `+91${String(customer.mobile).replace(/\D/g, "").slice(-10)}`), false);
+
+    const customerConfirm = mock.received.filter((item) => item.body && item.body.templateId === "booking_confirmed_jaipur");
+    assert.equal(customerConfirm.length, 1);
+    assert.equal(customerConfirm[0].body.phone, `+91${customer.mobile}`);
+
+    const log = alertLog(dbPath).filter((row) => row.kind === "booking");
+    assert.equal(log.length, 2);
+    assert.equal(log.every((row) => row.template_name === "service_booking_confirmed"), true);
+    assert.equal(log.every((row) => row.status === "sent"), true);
+
+    const thread = await json(base, `/api/threads/${customer.id}`, { token: adminToken });
+    assert.equal(thread.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
+    assert.equal(thread.data.messages.some((message) => message.templateName === "service_booking_confirmed"), false);
+  } finally {
+    child.kill("SIGTERM");
+    mock.server.close();
+  }
+});
+
