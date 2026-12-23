@@ -81,7 +81,7 @@ function bookingRow(dbPath, customerId) {
   }
 }
 
-test("staff send one booking_confirmed after Contacted, and CRM Confirm booking does not send a second copy", async () => {
+test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm booking does not send a second copy", async () => {
   const { child, base, dbPath } = await startDesk();
   try {
     const login = await json(base, "/api/login", {
@@ -118,11 +118,11 @@ test("staff send one booking_confirmed after Contacted, and CRM Confirm booking 
     });
     assert.equal(booked.response.status, 200);
     assert.equal(booked.data.confirmation.sent, false);
-    assert.equal(booked.data.confirmation.templateName, "booking_confirmed");
+    assert.equal(booked.data.confirmation.templateName, "booking_confirmed_jaipur");
     assert.equal(booked.data.followUpReminderAt, twoHourReminderAt(date, time).toISOString());
 
     const afterBook = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    assert.equal(afterBook.data.messages.some((message) => message.templateName === "booking_confirmed"), false);
+    assert.equal(afterBook.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"), false);
     assert.equal(afterBook.data.messages.some((message) => message.templateName === "service_booking_confirmed"), false);
     assert.equal(afterBook.data.customer.booking.followUpReminderAt, booked.data.followUpReminderAt);
 
@@ -144,7 +144,7 @@ test("staff send one booking_confirmed after Contacted, and CRM Confirm booking 
     const notContactedSend = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
     assert.equal(notContactedSend.response.status, 409);
     const afterNotContacted = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    assert.equal(afterNotContacted.data.messages.some((message) => message.templateName === "booking_confirmed"), false);
+    assert.equal(afterNotContacted.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"), false);
 
     const contacted = await json(base, `/api/staff/contact/${contactToken}`, {
       method: "POST",
@@ -161,10 +161,13 @@ test("staff send one booking_confirmed after Contacted, and CRM Confirm booking 
     assert.equal(sent.data.booking.status, "booked");
 
     const afterSend = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    const confirmations = afterSend.data.messages.filter((message) => message.templateName === "booking_confirmed");
+    const confirmations = afterSend.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur");
     assert.equal(confirmations.length, 1);
     assert.equal(confirmations[0].status, "recorded");
     assert.match(confirmations[0].body, /service is booked for/);
+    assert.match(confirmations[0].body, /Akar Tata, Jaipur, Rajasthan$/);
+    assert.equal(confirmations[0].body.includes("Pune"), false);
+    assert.equal(afterSend.data.messages.some((message) => message.templateName === "booking_confirmed"), false);
     assert.match(confirmations[0].body, new RegExp(date));
     assert.match(confirmations[0].body, new RegExp(time));
 
@@ -172,7 +175,7 @@ test("staff send one booking_confirmed after Contacted, and CRM Confirm booking 
     assert.equal(secondSend.response.status, 200);
     assert.equal(secondSend.data.confirmation.sent, true);
     const afterSecond = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    assert.equal(afterSecond.data.messages.filter((message) => message.templateName === "booking_confirmed").length, 1);
+    assert.equal(afterSecond.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
 
     const confirmed = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",
@@ -182,7 +185,7 @@ test("staff send one booking_confirmed after Contacted, and CRM Confirm booking 
     assert.equal(confirmed.data.booking.status, "confirmed");
     assert.equal(confirmed.data.alreadySent, true);
     const afterConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
-    assert.equal(afterConfirm.data.messages.filter((message) => message.templateName === "booking_confirmed").length, 1);
+    assert.equal(afterConfirm.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
     assert.equal(afterConfirm.data.messages.some((message) => /is confirmed for/.test(message.body)), false);
 
     await json(base, "/api/dev/run-followups", {
@@ -220,9 +223,9 @@ test("staff send one booking_confirmed after Contacted, and CRM Confirm booking 
     });
     assert.equal(deskConfirm.response.status, 200);
     assert.equal(deskConfirm.data.alreadySent, false);
-    assert.equal(deskConfirm.data.templateName, "booking_confirmed");
+    assert.equal(deskConfirm.data.templateName, "booking_confirmed_jaipur");
     const secondThread = await json(base, `/api/threads/${second.id}`, { token: staffToken });
-    assert.equal(secondThread.data.messages.filter((message) => message.templateName === "booking_confirmed").length, 1);
+    assert.equal(secondThread.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
 
     const secondBooking = bookingRow(dbPath, second.id);
     const lateSend = await json(base, `/api/staff/contact/${secondBooking.contact_token}`, {
@@ -234,7 +237,7 @@ test("staff send one booking_confirmed after Contacted, and CRM Confirm booking 
     const lateTap = await json(base, `/api/staff/contact/${secondBooking.contact_token}/confirmation`, { method: "POST" });
     assert.equal(lateTap.response.status, 200);
     const secondAfterLate = await json(base, `/api/threads/${second.id}`, { token: staffToken });
-    assert.equal(secondAfterLate.data.messages.filter((message) => message.templateName === "booking_confirmed").length, 1);
+    assert.equal(secondAfterLate.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
   } finally {
     child.kill("SIGTERM");
   }
