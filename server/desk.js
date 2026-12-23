@@ -575,7 +575,7 @@ export function createDesk(app) {
     const { pathname, searchParams } = url;
     if (method === "GET") {
       if (pathname === "/api/today") return { body: today(ownerId, searchParams) };
-      if (pathname === "/api/counts") return { body: { counts: counts(scan(ownerId)) } };
+      if (pathname === "/api/counts") return { body: { counts: counts(scan(ownerId)), whatsapp: whatsappStatus() } };
       if (pathname === "/api/customers") return { body: customers(ownerId, searchParams) };
       if (pathname === "/api/chats") return { body: chats(ownerId, user, searchParams) };
       if (pathname === "/api/bookings") return { body: week(ownerId, searchParams) };

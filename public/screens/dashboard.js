@@ -1,0 +1,115 @@
+// Admin dashboard: what the reminders brought in, what is broken, and who did what.
+import { $, actions, api, busy, date, html, mobile, number, plural, put, sendStatus, stampDate, stampTime, templateLabel } from "../ui.js";
+
+const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
+
+function columns(series, key, label) {
+  const width = 640;
+  const height = 200;
+  const base = height - 34;
+  const top = Math.max(1, ...series.map((row) => row[key]));
+  const step = width / series.length;
+  const bar = Math.min(24, Math.max(2, step - 2));
+  const marks = [0, Math.floor((series.length - 1) / 2), series.length - 1];
+  return html`<svg viewBox="0 0 ${width} ${height}" role="img" aria-label="${label} per day, highest ${top}">
+    <line x1="0" x2="${width}" y1="${base}" y2="${base}"></line><line x1="0" x2="${width}" y1="18" y2="18"></line><text x="0" y="13">${top}</text>
+    ${series.map((row, i) => {
+      const tall = (row[key] / top) * (base - 18);
+      const x = i * step + (step - bar) / 2;
+      const round = Math.min(4, bar / 2, tall);
+      const shape = `M${x} ${base}V${base - tall + round}Q${x} ${base - tall} ${x + round} ${base - tall}H${x + bar - round}Q${x + bar} ${base - tall} ${x + bar} ${base - tall + round}V${base}Z`;
+      return html`<g data-tip="${date(row.date, { weekday: true, short: true })}: ${plural(row[key], label.toLowerCase().replace(/s$/, ""))}"><rect class="hit" x="${i * step}" y="0" width="${step}" height="${base}"></rect>${tall ? html`<path class="bar" d="${shape}"></path>` : ""}</g>`;
+    })}
+    ${marks.map((i, n) => html`<text x="${n === 0 ? 0 : n === 1 ? i * step + step / 2 : width}" y="${height - 8}" text-anchor="${["start", "middle", "end"][n]}">${date(series[i].date, { short: true })}</text>`)}
+  </svg>`;
+}
+
+function problems(overview) {
+  const { connections, settings } = overview;
+  const live = connections.whatsapp.live;
+  return [
+    live && !overview.webhookProtected && ["Anyone who knows the address can post fake replies to the WhatsApp webhook.", "#settings/connections", "How to protect it"],
+    !overview.teamNumbers && ["No team WhatsApp number is saved, so nobody is told about new bookings.", "#settings/team", "Add a number"],
+    overview.sampleCustomers > 0 && live && [`${plural(overview.sampleCustomers, "made-up sample customer")} still in the list.`, "#settings/uploads", "Remove them"],
+    /127\.0\.0\.1|localhost/.test(settings.publicBaseUrl) && ["Booking links point to this computer only, so customers cannot open them.", "#settings/workshop", "Set the web address"],
+    overview.staffAlertSends.some((row) => row.status === "failed") && ["Some WhatsApps to the team failed.", "#settings/team", "See them"],
+  ].filter(Boolean);
+}
+
+export function mount(root) {
+  let days = 30;
+  let shown = null;
+  put(
+    root,
+    html`<div class="head"><div><h1>Dashboard</h1><p>How reminders, bookings and visits are going.</p></div><div class="chips" role="group" aria-label="Period">${[7, 30, 90].map((count) => html`<button type="button" class="chip" data-do="days" data-days="${count}" aria-pressed="${String(count === days)}">${count} days</button>`)}</div></div><div data-body><p class="loading">Loading…</p></div><div id="tip" hidden></div>`
+  );
+  const body = $("[data-body]", root);
+
+  async function refresh() {
+    const [report, overview] = await Promise.all([api(`/api/reports?days=${days}`), api("/api/overview")]);
+    if (report.days !== days) return;
+    // Redrawing closes open tables, so leave the page alone when nothing changed.
+    const key = JSON.stringify([report, overview]);
+    if (key === shown) return;
+    shown = key;
+    const { now, reminders, visits } = report;
+    const { bookings, counts } = overview;
+    const fixes = problems(overview);
+    const finished = visits.arrived + visits.noShow;
+    const figures = [
+      ["#today", counts.all, "Customers needing you today"],
+      ["#customers/overdue", now.overdue, "Overdue for service"],
+      ["#customers/due", now.due, "Due soon"],
+      ["#bookings", now.booked, "Booked now"],
+      ["#today/failed", counts.failed, "Messages that failed"],
+      ["#customers", now.customers, "Customers in all"],
+    ];
+    put(
+      body,
+      html`${fixes.length ? html`<section class="section fix"><h2>Needs fixing</h2><ul>${fixes.map(([text, link, label]) => html`<li><span>${text}</span><a class="strong" href="${link}">${label}</a></li>`)}</ul></section>` : ""}
+      <section class="section" aria-label="Right now"><div class="queues figures" style="margin-top:0">${figures.map(([link, value, label]) => html`<a href="${link}"><strong>${number(value)}</strong><span>${label}</span></a>`)}</div></section>
+      <section class="section"><h2>Last ${report.days} days</h2>
+        <div class="steps">
+          <div><h3>Reminders to bookings</h3><dl class="facts"><dt>Reminders sent</dt><dd>${number(reminders.sent)}</dd><dt>Customers reached</dt><dd>${number(reminders.people)}</dd><dt>Booked after a reminder</dt><dd>${number(reminders.booked)} (${percent(reminders.booked, reminders.people)})</dd><dt>Not delivered</dt><dd class="${reminders.failed ? "urgent" : ""}">${number(reminders.failed)}</dd></dl></div>
+          <div><h3>Bookings to visits</h3><dl class="facts"><dt>Bookings made</dt><dd>${number(report.bookings)}</dd><dt>Came in</dt><dd>${number(visits.arrived)}${finished ? ` (${percent(visits.arrived, finished)} of those marked)` : ""}</dd><dt>Did not come</dt><dd>${number(visits.noShow)}</dd><dt>Cancelled</dt><dd>${number(visits.cancelled)}</dd><dt>Not marked yet</dt><dd>${number(visits.unmarked)}</dd></dl></div>
+          <div><h3>Open bookings</h3><dl class="facts"><dt>Confirmed</dt><dd>${bookings.confirmed} of ${bookings.booked}</dd><dt>Called by the team</dt><dd>${bookings.contacted}</dd><dt>Confirmation sent</dt><dd>${bookings.confirmationsSent}</dd><dt>2-hour reminder</dt><dd>${bookings.twoHourSent} sent, ${bookings.twoHourScheduled} to go</dd><dt>Waiting to arrive</dt><dd>${bookings.waiting}</dd></dl></div>
+        </div></section>
+      <section class="section charts">
+        ${[["reminders", "Reminders"], ["bookings", "Bookings"]].map(([name, label]) => html`<div class="chart"><h3>${label} each day</h3>${report.series.some((row) => row[name]) ? columns(report.series, name, label) : html`<p class="empty">None in this period.</p>`}</div>`)}
+      </section>
+      <details class="section"><summary class="strong">Daily numbers as a table</summary><div class="scroll"><table><thead><tr><th>Day</th><th class="num">Reminders</th><th class="num">Bookings</th></tr></thead><tbody>${[...report.series].reverse().map((row) => html`<tr><th scope="row">${date(row.date)}</th><td class="num">${row.reminders}</td><td class="num">${row.bookings}</td></tr>`)}</tbody></table></div></details>
+      <section class="section steps">
+        <div><h2>Calls</h2>${report.people.length ? html`<table><thead><tr><th>Who</th><th class="num">Calls</th><th class="num">Booked</th></tr></thead><tbody>${report.people.map((row) => html`<tr><th scope="row">${row.name}</th><td class="num">${row.calls}</td><td class="num">${row.booked}</td></tr>`)}</tbody></table><dl class="facts" style="margin-top:12px">${report.calls.map((row) => html`<dt>${row.label}</dt><dd>${row.n}</dd>`)}</dl>` : html`<p class="soft">No calls saved in this period. Staff save them from Today.</p>`}</div>
+        <div><h2>Messages by type</h2>${report.templates.length ? html`<div class="scroll"><table><thead><tr><th>Message</th><th class="num">Sent</th><th class="num">Read</th><th class="num">Failed</th></tr></thead><tbody>${report.templates.map((row) => html`<tr><th scope="row">${templateLabel(row.name)}</th><td class="num">${row.sent}</td><td class="num">${row.read}</td><td class="num ${row.failed ? "urgent strong" : ""}">${row.failed}</td></tr>`)}</tbody></table></div>` : html`<p class="soft">None in this period.</p>`}</div>
+      </section>
+      <section class="section steps">
+        <div><h2>Latest to customers</h2>${log(overview.reminderSends, (row) => row.name)}</div>
+        <div><h2>Latest to the team</h2>${log(overview.staffAlertSends, (row) => `${row.teamName || mobile(row.mobile)}, about ${row.name}`)}</div>
+      </section>`
+    );
+  }
+
+  function log(rows, who) {
+    if (!rows.length) return html`<p class="soft">Nothing sent yet.</p>`;
+    return html`<ul class="log">${rows.slice(0, 8).map((row) => html`<li><span class="strong">${who(row)}</span><span class="${row.status === "failed" ? "urgent strong" : "soft"}">${sendStatus(row.status)}</span><span class="soft">${templateLabel(row.templateName)}${row.error ? html`<br><span class="urgent">${row.error}</span>` : ""}</span><span class="soft">${stampDate(row.createdAt, { short: true })}, ${stampTime(row.createdAt)}</span></li>`)}</ul>`;
+  }
+
+  actions(root, {
+    days: (button) => {
+      days = Number(button.dataset.days);
+      root.querySelectorAll("[data-days]").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
+      busy(null, refresh);
+    },
+  });
+  const tip = $("#tip", root);
+  root.addEventListener("pointermove", (event) => {
+    const target = event.target.closest?.("[data-tip]");
+    tip.hidden = !target;
+    if (!target) return;
+    tip.textContent = target.dataset.tip;
+    tip.style.left = `${Math.min(event.clientX + 12, innerWidth - tip.offsetWidth - 8)}px`;
+    tip.style.top = `${event.clientY - 40}px`;
+  });
+  root.addEventListener("pointerleave", () => (tip.hidden = true));
+  return { refresh, ready: refresh() };
+}

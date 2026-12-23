@@ -10,6 +10,8 @@ import { fileURLToPath } from "node:url";
 
 import { todayIso } from "./csv.js";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -69,7 +71,7 @@ function tokenFromUrl(url, prefix) {
 async function startDesk(extraEnv = {}) {
   const dbDir = mkdtempSync(join(tmpdir(), "staff-alert-test-"));
   const dbPath = join(dbDir, "test.sqlite");
-  const port = 19300 + Math.floor(Math.random() * 600);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {

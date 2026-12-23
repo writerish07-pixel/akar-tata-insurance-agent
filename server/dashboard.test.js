@@ -9,6 +9,8 @@ import { fileURLToPath } from "node:url";
 import { addDaysIso, todayIso } from "./csv.js";
 import { twoHourReminderAt } from "./templates.js";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -49,7 +51,7 @@ function csvFor(rows) {
 
 test("admin dashboard shows reminder, confirmation, 2-hour, and read-only booking status", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "dashboard-test-"));
-  const port = 19400 + Math.floor(Math.random() * 500);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {
@@ -210,7 +212,7 @@ function tokenFromUrl(url, prefix) {
 test("admin dashboard shows contact, staff alerts, team numbers, and follow-up restart", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "dashboard-staff-"));
   const dbPath = join(dbDir, "test.sqlite");
-  const port = 19900 + Math.floor(Math.random() * 400);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {

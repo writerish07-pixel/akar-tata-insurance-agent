@@ -6,6 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -40,7 +42,7 @@ async function json(base, path, { method = "GET", token, body } = {}) {
 
 test("CRM staff cannot open admin settings and admin can use the CRM screens", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "access-test-"));
-  const port = 19100 + Math.floor(Math.random() * 800);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {
@@ -147,7 +149,7 @@ test("CRM staff cannot open admin settings and admin can use the CRM screens", a
 
 test("admin can create roles, protect the last admin, and import the sample Excel", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "roles-test-"));
-  const port = 19200 + Math.floor(Math.random() * 700);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {
@@ -291,7 +293,7 @@ test("admin can create roles, protect the last admin, and import the sample Exce
 
 test("CRM staff can upload Excel and download the sample for the workshop list", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "crm-upload-test-"));
-  const port = 19300 + Math.floor(Math.random() * 600);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {

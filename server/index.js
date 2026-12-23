@@ -108,6 +108,7 @@ const MIME = {
   ".css": "text/css; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".svg": "image/svg+xml",
+  ".woff2": "font/woff2",
   ".json": "application/json; charset=utf-8",
   ".csv": "text/csv; charset=utf-8",
   ".xlsx": "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
@@ -1082,7 +1083,11 @@ function serveStatic(req, res, url) {
     return;
   }
   const body = readFileSync(file);
-  send(res, 200, body, { "Content-Type": MIME[extname(file)] || "application/octet-stream" });
+  send(res, 200, body, {
+    "Content-Type": MIME[extname(file)] || "application/octet-stream",
+    // Pages and scripts must match each other after an update, so browsers always ask again.
+    "Cache-Control": extname(file) === ".woff2" ? "public, max-age=31536000, immutable" : "no-cache",
+  });
 }
 
 function listStoredTemplates() {

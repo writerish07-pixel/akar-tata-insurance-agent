@@ -10,18 +10,12 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { addDaysIso, todayIso } from "./csv.js";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 const wait = (ms) => new Promise((done) => setTimeout(done, ms));
 const today = todayIso();
 const HEADER = "Chassis No,Registration No,Customer Name,Mobile No,Model,Last Service Date,Next Service Date";
-
-async function freePort() {
-  const probe = createServer();
-  await new Promise((done) => probe.listen(0, "127.0.0.1", done));
-  const { port } = probe.address();
-  await new Promise((done) => probe.close(done));
-  return port;
-}
 
 async function desk(t, env = {}, dbPath = join(mkdtempSync(join(tmpdir(), "fixes-test-")), "test.sqlite")) {
   const port = await freePort();

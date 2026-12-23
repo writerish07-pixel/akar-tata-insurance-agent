@@ -7,6 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -39,8 +41,8 @@ async function json(base, path, { method = "GET", token, body } = {}) {
   return { response, data };
 }
 
-function startDesk(dbPath) {
-  const port = 19800 + Math.floor(Math.random() * 400);
+async function startDesk(dbPath) {
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {
@@ -69,7 +71,7 @@ async function adminSession(base) {
 test("workshop settings and reminder preview use Jaipur, Rajasthan", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "location-test-"));
   const dbPath = join(dbDir, "test.sqlite");
-  let desk = startDesk(dbPath);
+  let desk = await startDesk(dbPath);
   try {
     await waitForHealth(desk.base);
     let token = await adminSession(desk.base);
@@ -89,7 +91,7 @@ test("workshop settings and reminder preview use Jaipur, Rajasthan", async () =>
   sqlite.prepare("UPDATE user_settings SET value = ? WHERE key = 'dealership'").run("Akar Tata, Pune");
   sqlite.close();
 
-  desk = startDesk(dbPath);
+  desk = await startDesk(dbPath);
   try {
     await waitForHealth(desk.base);
     const token = await adminSession(desk.base);

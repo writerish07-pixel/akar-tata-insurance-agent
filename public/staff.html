@@ -3,20 +3,14 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Staff booking · Akar Tata</title>
+    <meta name="theme-color" content="#14276b" />
+    <title>Booking · Akar Tata</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body class="book-page">
-    <section class="book-card">
-      <p class="eyebrow">Akar Tata workshop</p>
-      <h1 id="staff-title">Staff booking</h1>
-      <p id="staff-meta" class="muted">Loading staff link…</p>
-      <dl class="meta" id="staff-details"></dl>
-      <p class="hint" id="staff-current"></p>
-      <div class="staff-actions" id="staff-actions"></div>
-      <p class="hint" id="staff-status"></p>
-    </section>
-    <script src="/staff.js"></script>
+  <body class="solo">
+    <main class="card" style="padding:0"><header><strong>Akar Tata</strong></header><div><p class="soft">Loading…</p></div></main>
+    <p id="toast" role="status" hidden></p>
+    <script type="module" src="/staff.js"></script>
   </body>
 </html>

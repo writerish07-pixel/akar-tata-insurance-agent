@@ -6,6 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 const sampleCsv = readFileSync(join(root, "sample/insights-service-export.csv"));
 
@@ -42,7 +44,7 @@ async function json(base, path, { method = "GET", token, body, headers = {} } = 
 
 test("admin upload key can import a report and a revoked key cannot", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "connector-test-"));
-  const port = 18000 + Math.floor(Math.random() * 1000);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {

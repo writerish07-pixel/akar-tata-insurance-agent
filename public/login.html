@@ -3,22 +3,22 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Sign in · Akar Tata Service desk</title>
+    <meta name="theme-color" content="#14276b" />
+    <title>Sign in · Akar Tata</title>
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
     <link rel="stylesheet" href="/styles.css" />
   </head>
-  <body class="book-page">
-    <section class="book-card login-card">
-      <p class="eyebrow">Akar Tata · PCBU</p>
-      <h1>Service desk sign in</h1>
-      <p class="muted">Use your user id and password.</p>
-      <form id="login-form" class="login-form">
-        <label>User id <input name="userId" autocomplete="username" /></label>
-        <label>Password <input name="password" type="password" autocomplete="current-password" /></label>
-        <button type="submit" class="btn wide">Sign in</button>
+  <body class="solo">
+    <main class="card" style="padding:0">
+      <header><strong>Akar Tata</strong><h1>Service desk</h1></header>
+      <form style="padding:20px;display:grid;gap:16px">
+        <label class="field">User id <input name="userId" autocomplete="username" autocapitalize="none" required /></label>
+        <label class="field">Password <input name="password" type="password" autocomplete="current-password" required /></label>
+        <p class="error" role="alert" hidden></p>
+        <button type="submit" class="pri wide">Sign in</button>
       </form>
-      <p class="hint" id="login-status"></p>
-    </section>
-    <script src="/login.js"></script>
+    </main>
+    <p id="toast" role="status" hidden></p>
+    <script type="module" src="/login.js"></script>
   </body>
 </html>
