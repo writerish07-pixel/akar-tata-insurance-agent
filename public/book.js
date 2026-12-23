@@ -1,84 +1,136 @@
+import { $, actions, api, busy, dialog, html, post, put } from "./ui.js";
+
 const token = location.pathname.split("/").filter(Boolean).pop();
-const meta = document.getElementById("book-meta");
-const dayRoot = document.getElementById("day-slots");
-const timeRoot = document.getElementById("time-slots");
-const confirmBtn = document.getElementById("confirm-booking");
-const statusEl = document.getElementById("book-status");
+const TEXT = {
+  en: {
+    other: "हिन्दी", title: "Book your service", change: "Change your booking", hello: "Hello", day: "Which day?", time: "What time?", full: "Full",
+    left: (n) => (n === 1 ? "1 place left" : `${n} places left`), car: "How will the car come?", drive: "I will bring it", pickup: "Collect it from home",
+    book: "Book service", save: "Change booking", keep: "Keep the old time", booked: "Your service is booked", confirmed: "Your service is confirmed",
+    call: "The workshop may call you to confirm.", soon: "We will see you at the workshop.", move: "Change the time", cancel: "Cancel booking", sure: "Cancel your booking?",
+    sureText: "Your place will be given to someone else. You can book again with the same link.", yes: "Yes, cancel", cancelled: "Your booking is cancelled. You can choose a new time below.",
+    phone: "Call the workshop", map: "Open the map", none: "No times are open right now. Please call the workshop.", collected: "We will collect the car from your home.", back: "Go back", here: "Your car has arrived at the workshop.",
+  },
+  hi: {
+    other: "English", title: "सर्विस बुक करें", change: "समय बदलें", hello: "नमस्ते", day: "किस दिन?", time: "किस समय?", full: "भर गया",
+    left: (n) => `${n} जगह बाकी`, car: "गाड़ी कैसे आएगी?", drive: "मैं खुद लाऊँगा/लाऊँगी", pickup: "घर से ले जाएँ",
+    book: "सर्विस बुक करें", save: "समय बदलें", keep: "पुराना समय रखें", booked: "आपकी सर्विस बुक हो गई है", confirmed: "आपकी सर्विस पक्की हो गई है",
+    call: "पक्का करने के लिए वर्कशॉप आपको कॉल कर सकती है।", soon: "वर्कशॉप पर मिलते हैं।", move: "समय बदलें", cancel: "बुकिंग रद्द करें", sure: "बुकिंग रद्द करें?",
+    sureText: "आपकी जगह किसी और को मिल जाएगी। आप इसी लिंक से फिर बुक कर सकते हैं।", yes: "हाँ, रद्द करें", cancelled: "आपकी बुकिंग रद्द हो गई है। नीचे नया समय चुन सकते हैं।",
+    phone: "वर्कशॉप को कॉल करें", map: "नक्शा खोलें", none: "अभी कोई समय खाली नहीं है। कृपया वर्कशॉप को कॉल करें।", collected: "हम गाड़ी आपके घर से ले जाएँगे।", back: "वापस", here: "आपकी गाड़ी वर्कशॉप पहुँच गई है।",
+  },
+};
+const root = $("main");
+const state = { data: null, lang: "en", day: "", time: "", transport: "drive", changing: false, message: "" };
 
-let selectedDay = "";
-let selectedTime = "";
-let slots = { days: [], times: [], taken: [] };
+const locale = () => (state.lang === "hi" ? "hi-IN-u-nu-latn" : "en-IN");
+const format = (iso, options) => new Intl.DateTimeFormat(locale(), { timeZone: "UTC", ...options }).format(new Date(`${iso}T00:00:00Z`));
+const clock = (value) => new Intl.DateTimeFormat(locale(), { timeZone: "UTC", hour: "numeric", minute: "2-digit", hour12: true }).format(new Date(`2026-01-01T${value}:00Z`));
 
-function updateConfirm() {
-  confirmBtn.disabled = !(selectedDay && selectedTime);
+function help(t) {
+  const { workshopPhone, mapsUrl } = state.data;
+  if (!workshopPhone && !mapsUrl) return "";
+  // A workshop number can be a landline, so it is dialled as typed.
+  return html`<div class="${workshopPhone && mapsUrl ? "two" : ""}">${workshopPhone ? html`<a class="sec wide" href="tel:${workshopPhone.replace(/[^\d+]/g, "")}">${t.phone}</a>` : ""}${mapsUrl ? html`<a class="sec wide" href="${mapsUrl}" target="_blank" rel="noreferrer">${t.map}</a>` : ""}</div>`;
 }
 
-function formatDay(iso) {
-  const date = new Date(`${iso}T00:00:00Z`);
-  return date.toLocaleDateString("en-IN", { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+function doneView(t, booking) {
+  const arrived = booking.arrival === "arrived";
+  return html`<div role="status"><h2>${booking.status === "confirmed" ? t.confirmed : t.booked}</h2>
+      <p style="font-size:24px;font-weight:700;margin-top:10px">${format(booking.date, { weekday: "long", day: "numeric", month: "long" })}<br>${clock(booking.time)}</p>
+      <p style="margin-top:8px">${arrived ? t.here : booking.transport === "pickup" ? t.collected : booking.status === "confirmed" ? t.soon : t.call}</p></div>
+    ${help(t)}
+    ${booking.canChange ? html`<div class="two"><button type="button" class="sec" data-do="move">${t.move}</button><button type="button" class="sec warn" data-do="cancel">${t.cancel}</button></div>` : ""}`;
 }
 
-function renderSlots() {
-  dayRoot.innerHTML = slots.days
-    .map(
-      (day) =>
-        `<button type="button" data-day="${day}" class="${day === selectedDay ? "active" : ""}">${formatDay(day)}</button>`
-    )
-    .join("");
-  timeRoot.innerHTML = slots.times
-    .map((time) => {
-      const taken = selectedDay && slots.taken.includes(`${selectedDay} ${time}`);
-      return `<button type="button" data-time="${time}" class="${time === selectedTime ? "active" : ""}" ${taken ? "disabled" : ""}>${time}${taken ? " · booked" : ""}</button>`;
-    })
-    .join("");
-  updateConfirm();
+function formView(t) {
+  const { slots, pickupOffered } = state.data;
+  const free = (day) => slots.times.some((time) => slots.left[`${day} ${time}`]);
+  if (!slots.days.some(free)) return html`<p>${t.none}</p>${help(t)}`;
+  if (!slots.days.includes(state.day) || !free(state.day)) state.day = slots.days.find(free);
+  if (!slots.left[`${state.day} ${state.time}`]) state.time = "";
+  return html`${state.message ? html`<p class="memo" role="status">${state.message}</p>` : ""}
+    <form style="display:grid;gap:20px">
+      <fieldset class="pick"><legend>${t.day}</legend>${slots.days.map((day) => html`<label><small>${format(day, { weekday: "short" })}</small>${format(day, { day: "numeric", month: "short" })}<input type="radio" name="day" value="${day}" ${day === state.day ? html`checked` : ""} ${free(day) ? "" : html`disabled`}></label>`)}</fieldset>
+      <fieldset class="options"><legend>${t.time}</legend>${slots.times.map((time) => {
+        const left = slots.left[`${state.day} ${time}`];
+        return html`<label>${clock(time)}<span>${left ? t.left(left) : t.full}</span><input type="radio" name="time" value="${time}" ${time === state.time ? html`checked` : ""} ${left ? "" : html`disabled`}></label>`;
+      })}</fieldset>
+      ${pickupOffered ? html`<fieldset class="options"><legend>${t.car}</legend>${["drive", "pickup"].map((way) => html`<label>${t[way]}<input type="radio" name="transport" value="${way}" ${way === state.transport ? html`checked` : ""}></label>`)}</fieldset>` : ""}
+      <button type="submit" class="pri wide" ${state.time ? "" : html`disabled`}>${state.changing ? t.save : t.book}</button>
+      ${state.changing ? html`<button type="button" class="sec wide" data-do="keep">${t.keep}</button>` : ""}
+    </form>${help(t)}`;
+}
+
+function draw(focus) {
+  const t = TEXT[state.lang];
+  const { customer, booking, dealership } = state.data;
+  const showForm = !booking || state.changing;
+  document.documentElement.lang = state.lang;
+  put(
+    root,
+    html`<header><div class="row between"><strong>${dealership}</strong><button type="button" class="lang" data-do="lang" lang="${state.lang === "hi" ? "en" : "hi"}">${t.other}</button></div>
+        <h1>${showForm ? (state.changing ? t.change : t.title) : `${t.hello} ${customer.name}`}</h1><p>${customer.model} ${customer.registration ? html`<span class="plate">${customer.registration}</span>` : ""}</p></header>
+      <div>${showForm ? formView(t) : doneView(t, booking)}</div>`
+  );
+  if (focus) $(focus, root)?.focus();
 }
 
 async function load() {
-  const response = await fetch(`/api/book/${token}`);
-  const data = await response.json();
-  if (!response.ok) {
-    meta.textContent = data.error || "This booking link is not valid.";
-    return;
-  }
-  const customer = data.customer;
-  meta.textContent = `${customer.name} · ${customer.model} · ${customer.registration || customer.chassis} · ${data.dealership}`;
-  if (data.booking) {
-    const bookingStatus = data.booking.status === "confirmed" ? "Confirmed" : "Booked";
-    statusEl.textContent = `${bookingStatus} for ${data.booking.slot_date} at ${data.booking.slot_time}.`;
-  }
-  slots = data.slots;
-  renderSlots();
+  state.data = await api(`/api/book/${token}`);
+  state.lang = state.data.language || state.lang;
 }
 
-dayRoot.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-day]");
-  if (!btn) return;
-  selectedDay = btn.dataset.day;
-  selectedTime = "";
-  renderSlots();
+actions(root, {
+  lang: () => {
+    state.lang = state.lang === "hi" ? "en" : "hi";
+    state.data.language = state.lang;
+    state.message = "";
+    draw('[data-do="lang"]');
+  },
+  move: () => {
+    state.changing = true;
+    state.time = "";
+    draw('[name="day"]:checked');
+  },
+  keep: () => {
+    state.changing = false;
+    draw();
+  },
+  cancel: () => {
+    const t = TEXT[state.lang];
+    const box = dialog(t.sure, html`<p>${t.sureText}</p>`, {
+      submit: t.yes,
+      danger: true,
+      onSubmit: async () => {
+        const { lang } = state;
+        await post(`/api/book/${token}/cancel`, { language: lang });
+        await load();
+        state.message = TEXT[lang].cancelled;
+        draw();
+      },
+    });
+    $("[data-close]", box).textContent = t.back;
+  },
 });
-
-timeRoot.addEventListener("click", (event) => {
-  const btn = event.target.closest("[data-time]");
-  if (!btn || btn.disabled) return;
-  selectedTime = btn.dataset.time;
-  renderSlots();
+root.addEventListener("change", (event) => {
+  const { name, value } = event.target;
+  state[name] = value;
+  draw(`[name="${name}"][value="${value}"]`);
 });
-
-confirmBtn.addEventListener("click", async () => {
-  const response = await fetch(`/api/book/${token}`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json" },
-    body: JSON.stringify({ date: selectedDay, time: selectedTime }),
+root.addEventListener("submit", (event) => {
+  event.preventDefault();
+  busy($('[type="submit"]', root), async () => {
+    try {
+      await post(`/api/book/${token}${state.changing ? "/change" : ""}`, { date: state.day, time: state.time, transport: state.transport, language: state.lang });
+      state.changing = false;
+      state.message = "";
+    } finally {
+      // Also after a refusal: someone else may have taken the last place, so show what is really left.
+      await load();
+      draw();
+      scrollTo(0, 0);
+    }
   });
-  const data = await response.json();
-  if (!response.ok) {
-    statusEl.textContent = data.error || "Could not save the booking.";
-    return;
-  }
-  statusEl.textContent = `Booked for ${data.date} at ${data.time}. The workshop will confirm this slot.`;
-  confirmBtn.disabled = true;
 });
 
-load();
+load().then(() => draw()).catch((error) => put($("main > div"), html`<p class="error">${error.message}</p>`));

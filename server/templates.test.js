@@ -67,8 +67,7 @@ test("booking confirmation variables keep first name, vehicle, date, then time",
 
 test("two-hour reminder is two hours before the selected slot", () => {
   const reminderAt = twoHourReminderAt("2026-12-22", "09:30");
-  const slot = new Date("2026-12-22T09:30:00");
+  const slot = new Date("2026-12-22T09:30:00+05:30");
   assert.equal(reminderAt.getTime(), slot.getTime() - 2 * 60 * 60 * 1000);
-  assert.equal(reminderAt.getHours(), 7);
-  assert.equal(reminderAt.getMinutes(), 30);
+  assert.equal(reminderAt.toISOString(), "2026-12-22T02:00:00.000Z");
 });

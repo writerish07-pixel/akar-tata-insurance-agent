@@ -1,34 +1,22 @@
-const form = document.getElementById("login-form");
-const statusEl = document.getElementById("login-status");
+import { $, post } from "./ui.js";
 
-async function api(path, options = {}) {
-  const response = await fetch(path, { credentials: "same-origin", ...options });
-  const data = await response.json().catch(() => ({}));
-  if (!response.ok) throw new Error(data.error || "Request failed");
-  return data;
-}
+const form = $("form");
+const problem = $(".error");
 
 form.addEventListener("submit", async (event) => {
   event.preventDefault();
-  statusEl.textContent = "Signing in…";
+  const button = $("button", form);
+  button.disabled = true;
+  problem.hidden = true;
   try {
-    const data = await api("/api/login", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        userId: form.userId.value.trim(),
-        password: form.password.value,
-      }),
-    });
-    sessionStorage.setItem("sd_token", data.token);
+    await post("/api/login", { userId: form.userId.value.trim(), password: form.password.value });
     location.href = "/";
   } catch (error) {
-    statusEl.textContent = error.message;
+    problem.textContent = error.message;
+    problem.hidden = false;
+    button.disabled = false;
   }
 });
 
-api("/api/me")
-  .then(() => {
-    location.href = "/";
-  })
-  .catch(() => {});
+// Already signed in: go straight to the desk.
+fetch("/api/me", { credentials: "same-origin" }).then((response) => response.ok && location.replace("/"));

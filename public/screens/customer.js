@@ -1,0 +1,342 @@
+// Everything staff do with one customer: the side panel and its dialogs.
+import {
+  $, actions, addDays, api, busy, capital, date, dialog, due, html, mobile, nearDate, passed, patch, plate, post, put, sendStatus,
+  slot, stampDate, stampTime, telLink, templateLabel, time, toast, todayIso,
+} from "../ui.js";
+
+export async function remind(id) {
+  const { result } = await post(`/api/customers/${id}/remind`);
+  if (!result.ok) throw new Error(result.error || "The reminder was not sent.");
+  toast(result.mode === "local" ? "Reminder saved here. WhatsApp is not connected, so it was not sent." : "Reminder sent.");
+}
+
+export async function confirmBooking(id) {
+  const result = await post(`/api/customers/${id}/confirm-booking`);
+  if (!result.ok) toast(`Booking confirmed, but the WhatsApp was not sent. ${result.error}`, true);
+  else if (result.alreadySent) toast("Booking confirmed. The customer already had the WhatsApp.");
+  else toast(result.mode === "local" ? "Booking confirmed. WhatsApp is not connected, so no message was sent." : "Booking confirmed and WhatsApp sent.");
+}
+
+export async function markArrival(id, arrival) {
+  await post(`/api/customers/${id}/arrival`, { arrival });
+  toast({ arrived: "Marked as arrived.", not_arrived: "Marked as did not come. Reminders start again.", waiting: "Changed back to waiting." }[arrival]);
+}
+
+export async function bookDialog(id, name, { viaCall = false, moving = false, day = "", clock = "", onDone } = {}) {
+  const slots = await api("/api/slots");
+  if (!slots.days.length) {
+    toast("No booking days are open. An admin can change them in Settings.", true);
+    return;
+  }
+  const open = (iso) => slots.times.some((item) => slots.left[`${iso} ${item}`]);
+  const first = slots.days.includes(day) && open(day) ? day : slots.days.find(open);
+  const times = (iso) =>
+    html`<legend>Time</legend>
+      ${slots.times.map((item) => {
+        const left = slots.left[`${iso} ${item}`];
+        return html`<label>${time(item)}<small>${left ? `${left} left` : passed({ date: iso, time: item }) ? "Passed" : "Full"}</small><input type="radio" name="time" value="${item}" required ${left ? "" : html`disabled`} ${left && item === clock ? html`checked` : ""}></label>`;
+      })}`;
+  dialog(
+    `${moving ? "Move" : "Book"} ${name}`,
+    html`<fieldset class="pick"><legend>Day</legend>
+        ${slots.days.map((iso) => {
+          const [weekday, ...rest] = date(iso, { weekday: true, short: true }).split(/,? /);
+          return html`<label><small>${weekday}</small>${rest.slice(0, 2).join(" ")}<input type="radio" name="date" value="${iso}" required ${open(iso) ? "" : html`disabled`} ${iso === first ? html`checked` : ""}></label>`;
+        })}
+      </fieldset>
+      <fieldset class="pick" data-times>${times(first)}</fieldset>
+      ${slots.pickupOffered ? html`<label class="check"><input type="checkbox" name="transport" value="pickup"> Collect the car from home</label>` : ""}
+      <p class="help">The booking is confirmed at once and the customer gets the confirmation WhatsApp.</p>`,
+    {
+      submit: moving ? "Move booking" : "Book",
+      onOpen: (form) =>
+        form.addEventListener("change", (event) => {
+          if (event.target.name === "date") put($("[data-times]", form), times(event.target.value));
+        }),
+      onSubmit: async (values) => {
+        const result = await post(`/api/customers/${id}/book`, { ...values, viaCall });
+        toast(
+          result.confirmationSent ? `Booked for ${slot(values)}.` : `Booked for ${slot(values)}. The WhatsApp was not sent. ${result.confirmationError}`,
+          !result.confirmationSent
+        );
+        onDone?.();
+      },
+    }
+  );
+}
+
+export function editDialog(customer, { onDone, focus = "" } = {}) {
+  dialog(
+    customer ? `Edit ${customer.name}` : "Add customer",
+    html`<div class="fields">
+      <label class="field">Name <input name="name" required maxlength="80" value="${customer?.name}"></label>
+      <label class="field">Mobile <input name="mobile" type="tel" inputmode="numeric" required minlength="10" maxlength="15" value="${customer?.mobile}"></label>
+      <label class="field">Car model <input name="model" required maxlength="40" value="${customer?.model}"></label>
+      <label class="field">Number plate <input name="registration" maxlength="20" value="${customer?.registration}"></label>
+      ${customer ? "" : html`<label class="field">Chassis <input name="chassis" maxlength="40"><small>Needed if there is no number plate</small></label>`}
+      <label class="field">Next service due <input name="dueDate" type="date" ${customer ? "" : html`required`} value="${customer?.dueDate}"></label>
+      <label class="field">Last service <input name="lastService" type="date" max="${todayIso()}" value="${customer?.lastService}"></label>
+    </div>`,
+    {
+      submit: "Save customer",
+      onOpen: (form) => focus && form.elements[focus].select(),
+      onSubmit: async (values) => {
+        // Send the due date only when it was changed, so a date worked out from the last service stays automatic.
+        if (customer && values.dueDate === customer.dueDate) delete values.dueDate;
+        const saved = customer ? await patch(`/api/customers/${customer.id}`, values) : await post("/api/customers", values);
+        toast(`Saved ${saved.customer.name}.`);
+        onDone?.(saved.customer);
+      },
+    }
+  );
+}
+
+const CALL_BUTTONS = [
+  ["booked", "Booked"],
+  ["callback", "Call back later"],
+  ["no_answer", "No answer"],
+  ["serviced_elsewhere", "Serviced elsewhere"],
+  ["wrong_number", "Wrong number"],
+  ["stop", "Do not message"],
+];
+
+function callDialog(customer, result, onDone) {
+  const note = html`<label class="field">Note <textarea name="note" rows="2" maxlength="500"></textarea></label>`;
+  const forms = {
+    callback: ["Call back later", html`<label class="field">Call again on <input type="date" name="callbackOn" required min="${addDays(todayIso(), 1)}" value="${addDays(todayIso(), 2)}"></label>${note}`, "Save"],
+    serviced_elsewhere: ["Serviced elsewhere", html`<label class="field">When was it serviced? <input type="date" name="servicedOn" required max="${todayIso()}" value="${todayIso()}"></label><p class="help">The next service is counted from this date.</p>${note}`, "Save"],
+    wrong_number: ["Wrong number", html`<p>No WhatsApp will go to ${mobile(customer.mobile)} until someone corrects it.</p>${note}`, "Mark as wrong"],
+    stop: ["Do not message", html`<p>${customer.name} will get no more service reminders on WhatsApp. You can turn them back on here at any time.</p>${note}`, "Stop messages"],
+  };
+  const [title, content, submit] = forms[result];
+  dialog(title, content, {
+    submit,
+    onSubmit: async (values) => {
+      await post(`/api/customers/${customer.id}/call`, { result, ...values });
+      toast("Call result saved.");
+      onDone();
+    },
+  });
+}
+
+function when(event) {
+  return stampDate(event.at, { short: true });
+}
+
+function eventText(event) {
+  if (event.kind === "message") {
+    return html`${templateLabel(event.templateName)}. <span class="${event.status === "failed" ? "urgent" : "soft"}">${sendStatus(event.status)}</span>`;
+  }
+  if (event.kind === "booking") {
+    const [day, clock] = event.slot.split(" ");
+    return html`${event.text} ${date(day, { short: true })}, ${time(clock)}`;
+  }
+  const text = event.text.replace(/\d{4}-\d\d-\d\d/, (iso) => date(iso));
+  return html`${text}. <span class="soft">${event.by}</span>${event.note ? html`<br><q>${event.note}</q>` : ""}`;
+}
+
+export function bookingBox(row) {
+  const booking = row.booking;
+  if (!booking) {
+    if (!row.noShow) return "";
+    return html`<div class="slot-box"><strong class="urgent">Did not come</strong><br>${capital(slot(row.noShow))}</div>`;
+  }
+  const arrived = booking.arrival === "arrived";
+  const past = booking.date < todayIso();
+  const started = booking.date <= todayIso();
+  const state = arrived ? "Arrived" : booking.status === "confirmed" ? "Confirmed" : "Booked, not confirmed yet";
+  const facts = [
+    booking.transport === "pickup" && "Collect the car from home",
+    booking.contactStatus === "contacted" && "The team has called the customer",
+    booking.contactStatus === "not_contacted" && "The team could not reach the customer",
+    row.bookingConfirmation?.sent && "Confirmation WhatsApp sent",
+    row.twoHourReminder?.sent && "2-hour reminder sent",
+    !arrived && !row.twoHourReminder?.sent && row.twoHourReminder?.scheduledAt && !past && `2-hour reminder at ${stampTime(row.twoHourReminder.scheduledAt)}`,
+  ].filter(Boolean);
+  return html`<div class="slot-box">
+    <strong>${capital(slot(booking))}</strong><br>${state}
+    ${facts.map((fact) => html`<br><span class="small soft">${fact}</span>`)}
+    <div class="row">
+      ${!arrived && booking.status !== "confirmed" && !past ? html`<button type="button" class="pri" data-do="confirm">Confirm booking</button>` : ""}
+      ${!arrived && started ? html`<button type="button" class="${booking.status === "confirmed" || past ? "pri" : "sec"}" data-do="arrived">Arrived</button>` : ""}
+      ${!arrived && started ? html`<button type="button" class="sec" data-do="missed">Did not come</button>` : ""}
+      ${arrived ? html`<button type="button" class="sec" data-do="unarrive">Undo arrived</button>` : ""}
+      ${!arrived ? html`<button type="button" class="sec" data-do="move">Move</button><button type="button" class="sec warn" data-do="cancel">Cancel booking</button>` : ""}
+    </div>
+  </div>`;
+}
+
+function panelView({ customer, history, note, noteBy, noteAt }, { admin, chat }) {
+  const stopped = customer.optedOut || customer.mobileBad;
+  return html`
+    <button type="button" class="sec close" data-do="close">Back to list</button>
+    <h2 tabindex="-1">${customer.name}</h2>
+    <p style="margin:4px 0 2px">${customer.model} ${plate(customer)}</p>
+    ${customer.mobile ? html`<p>${mobile(customer.mobile)}</p>` : ""}
+    <p class="${customer.daysUntilDue < 0 && !customer.booking ? "urgent strong" : "soft"}">${due(customer)}${customer.dueDate ? `, ${date(customer.dueDate)}` : ""}</p>
+    ${customer.source === "sample" ? html`<p class="small soft">Sample customer, not a real person</p>` : ""}
+    <div class="two" style="margin-top:12px">
+      ${customer.mobile ? html`<a class="sec" href="${telLink(customer.mobile)}">Call</a>` : html`<button type="button" class="sec" data-do="edit">Add number</button>`}
+      ${chat ? "" : html`<a class="sec" href="#chats/${customer.id}">Open chat</a>`}
+      ${!customer.booking && !stopped ? html`<button type="button" class="sec" data-do="remind">Send reminder</button>` : ""}
+      ${!customer.booking ? html`<button type="button" class="pri" data-do="book">Book a time</button>` : ""}
+    </div>
+    ${customer.mobileBad ? html`<div class="slot-box"><strong class="urgent">Wrong number</strong><br>No messages go to this number.<div class="row"><button type="button" class="sec" data-do="number">Correct number</button><button type="button" class="sec" data-do="numberok">It is right</button></div></div>` : ""}
+    ${customer.optedOut ? html`<div class="slot-box"><strong class="urgent">Asked for no messages</strong><br>Reminders are off. You can still call.<div class="row"><button type="button" class="sec" data-do="resume">Turn reminders on</button></div></div>` : ""}
+    ${bookingBox(customer)}
+    ${customer.snoozeUntil > todayIso() && !customer.optedOut ? html`<p class="small" style="margin-top:12px">Back on the call list ${nearDate(customer.snoozeUntil)}.</p>` : ""}
+    ${customer.booking ? "" : html`<h3>What happened on the call?</h3>
+      <div class="chips">${CALL_BUTTONS.map(([key, label]) => html`<button type="button" class="chip" data-do="call" data-result="${key}">${label}</button>`)}</div>`}
+    <h3>Team note</h3>
+    ${note ? html`<p class="memo">${note}</p><p class="small soft">${noteBy}, ${stampDate(noteAt)}</p>` : ""}
+    <button type="button" class="link" data-do="note">${note ? "Change note" : "Add a note"}</button>
+    <h3>Car</h3>
+    <dl class="facts">
+      <dt>Last service</dt><dd>${date(customer.lastService) || "Not known"}</dd>
+      <dt>Warranty ends</dt><dd>${date(customer.warrantyEnd) || "Not known"}</dd>
+      ${customer.extendedEnd ? html`<dt>Extended warranty</dt><dd>${date(customer.extendedEnd)}</dd>` : ""}
+      <dt>Chassis</dt><dd>${customer.chassis}</dd>
+    </dl>
+    <div class="row"><button type="button" class="link" data-do="edit">Edit details</button>${admin ? html`<a class="link" href="#messages/${customer.id}">See the reminder text</a>` : ""}</div>
+    <h3>History</h3>
+    ${history.length ? html`<ol class="history">${history.map((event) => html`<li><span>${when(event)}</span><span>${eventText(event)}</span></li>`)}</ol>` : html`<p class="small soft">Nothing yet.</p>`}`;
+}
+
+export const panelHint = html`<p class="soft">Choose a customer to see their car, bookings and calls.</p>`;
+
+// Keeps one <aside> showing the chosen customer. onChange runs after anything was saved.
+export function customerPanel(root, { admin, chat = false, onChange, onClose } = {}) {
+  let id = null;
+  let record = null;
+  let opener = null;
+
+  async function load({ focus = false } = {}) {
+    const wanted = id;
+    try {
+      const data = await api(`/api/customers/${wanted}`);
+      if (id !== wanted) return;
+      record = data;
+      const top = root.scrollTop;
+      put(root, panelView(data, { admin, chat }));
+      root.classList.remove("idle");
+      if (focus) {
+        root.scrollTop = 0;
+        if (matchMedia("(max-width: 1080px)").matches) $("h2", root).focus();
+      } else root.scrollTop = top;
+    } catch (error) {
+      if (id === wanted) toast(error.message, true);
+    }
+  }
+
+  const saved = async () => {
+    await load();
+    onChange?.();
+  };
+  const run = (button, work) => busy(button, async () => {
+    await work();
+    await saved();
+  });
+
+  function close() {
+    id = null;
+    root.classList.add("idle");
+    put(root, panelHint);
+    onClose?.();
+    if (opener?.isConnected) opener.focus();
+  }
+
+  actions(root, {
+    close,
+    remind: (button) => run(button, () => remind(id)),
+    confirm: (button) => run(button, () => confirmBooking(id)),
+    arrived: (button) => run(button, () => markArrival(id, "arrived")),
+    unarrive: (button) => run(button, () => markArrival(id, "waiting")),
+    missed: () =>
+      dialog("Did not come", html`<p>This frees the booking. ${record.customer.name} gets a new service reminder with a booking link.</p>`, {
+        submit: "Mark as did not come",
+        onSubmit: async () => {
+          await markArrival(id, "not_arrived");
+          await saved();
+        },
+      }),
+    cancel: () =>
+      dialog("Cancel booking", html`<p>The place becomes free. No message is sent, so tell ${record.customer.name} yourself.</p>`, {
+        submit: "Cancel booking",
+        danger: true,
+        onSubmit: async () => {
+          await post(`/api/customers/${id}/cancel-booking`);
+          toast("Booking cancelled.");
+          await saved();
+        },
+      }),
+    book: (button) => busy(button, () => bookDialog(id, record.customer.name, { onDone: saved })),
+    move: (button) => busy(button, () => bookDialog(id, record.customer.name, { moving: true, onDone: saved })),
+    edit: () => editDialog(record.customer, { onDone: saved }),
+    number: () => editDialog(record.customer, { onDone: saved, focus: "mobile" }),
+    numberok: (button) => run(button, () => patch(`/api/customers/${id}`, { mobileBad: false })),
+    resume: (button) => run(button, () => patch(`/api/customers/${id}`, { optedOut: false })),
+    note: () =>
+      dialog("Team note", html`<label class="field">Only your team sees this <textarea name="note" rows="4" maxlength="1000">${record.note}</textarea></label>`, {
+        onSubmit: async (values) => {
+          await patch(`/api/customers/${id}`, values);
+          await saved();
+        },
+      }),
+    call: (button) => {
+      const { result } = button.dataset;
+      if (result === "booked") return busy(button, () => bookDialog(id, record.customer.name, { viaCall: true, onDone: saved }));
+      if (result === "no_answer") {
+        return run(button, async () => {
+          await post(`/api/customers/${id}/call`, { result });
+          toast("Saved. They are back on the call list tomorrow.");
+        });
+      }
+      return callDialog(record.customer, result, saved);
+    },
+  });
+  root.addEventListener("keydown", (event) => event.key === "Escape" && close());
+
+  return {
+    open(next) {
+      opener = document.activeElement;
+      id = Number(next);
+      return load({ focus: true });
+    },
+    refresh: () => (id && !root.contains(document.activeElement) ? load() : undefined),
+    close,
+    get id() {
+      return id;
+    },
+  };
+}
+
+export function problemDialog(row, onDone) {
+  const problem = row.sendProblem;
+  const box = dialog(
+    `Message to ${row.name} failed`,
+    html`<dl class="facts"><dt>Message</dt><dd>${problem.templateName ? templateLabel(problem.templateName) : "Typed reply"}</dd>
+      <dt>When</dt><dd>${stampDate(problem.at)}, ${stampTime(problem.at)}</dd><dt>Number</dt><dd>${mobile(row.mobile)}</dd><dt>Reason</dt><dd>${problem.error}</dd></dl>
+      <div class="chips"><a class="chip" style="display:inline-flex;align-items:center;text-decoration:none;color:inherit" href="${telLink(row.mobile)}">Call instead</a>
+      <button type="button" class="chip" data-do="number">Correct number</button>
+      ${row.booking ? "" : html`<button type="button" class="chip" data-do="again">Send again</button>`}
+      <button type="button" class="chip" data-do="clear">Clear from list</button></div>`
+  );
+  const after = () => {
+    box.close();
+    onDone();
+  };
+  actions(box, {
+    number: () => {
+      box.close();
+      editDialog(row, { focus: "mobile", onDone });
+    },
+    again: (button) => busy(button, async () => {
+      await remind(row.id);
+      after();
+    }),
+    clear: (button) => busy(button, async () => {
+      await post(`/api/customers/${row.id}/dismiss`);
+      after();
+    }),
+  });
+}

@@ -8,6 +8,8 @@ import { fileURLToPath } from "node:url";
 import { addDaysIso, todayIso } from "./csv.js";
 import { twoHourReminderAt } from "./templates.js";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -48,7 +50,7 @@ function csvFor(rows) {
 
 test("due templates match Meta names, booking stops later reminders, and the 2-hour follow-up is scheduled", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "followup-test-"));
-  const port = 19300 + Math.floor(Math.random() * 600);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {

@@ -19,15 +19,22 @@ export function dueTemplateName(daysUntilDue) {
   return DUE_TEMPLATE_BY_DAYS[daysUntilDue] || "";
 }
 
-export function manualDueTemplateName(daysUntilDue) {
+// dueSoon and overdue are optional approved template names saved in Settings.
+export function manualDueTemplateName(daysUntilDue, { dueSoon = "", overdue = "" } = {}) {
   if (daysUntilDue == null) return "";
-  if (daysUntilDue < 0) return "service_due_today";
-  return dueTemplateName(daysUntilDue);
+  if (daysUntilDue < 0) return overdue || "service_due_today";
+  return dueTemplateName(daysUntilDue) || dueSoon;
 }
 
 export function reminderSkipMessage(reason, daysUntilDue) {
   if (reason === "booked") return "Follow-up stopped after booking. No reminder was sent.";
   if (reason === "already-sent") return "This due template was already sent for this service date.";
+  if (reason === "opted-out") return "This customer asked not to get WhatsApp messages. Call them instead.";
+  if (reason === "wrong-number") return "This number was marked wrong. Correct it before sending.";
+  if (reason === "sample") return "This is a sample customer. No real WhatsApp was sent.";
+  if (reason === "sending") return "A reminder to this customer is already being sent.";
+  if (reason === "recently-sent") return "This customer got a reminder in the last 3 days.";
+  if (reason === "retry-later") return "The last try failed. The app will try again later.";
   if (reason === "no-mobile") return "This customer has no mobile number.";
   if (reason === "no-matching-step") {
     if (daysUntilDue == null) return "No reminder was sent. This customer has no due date.";
@@ -65,8 +72,9 @@ export function fillTemplate(body, variables) {
   });
 }
 
+// Slots are India time, whatever timezone the server runs in.
 export function slotDateTime(slotDate, slotTime) {
-  return new Date(`${slotDate}T${slotTime}:00`);
+  return new Date(`${slotDate}T${slotTime}:00+05:30`);
 }
 
 export function twoHourReminderAt(slotDate, slotTime) {

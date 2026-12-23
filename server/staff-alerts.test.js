@@ -8,6 +8,10 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+import { todayIso } from "./csv.js";
+
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -49,6 +53,16 @@ function alertLog(dbPath) {
   }
 }
 
+// A live install starts empty, so live tests bring their own customer.
+async function importCustomer(base, token) {
+  const response = await fetch(`${base}/api/import/csv`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${token}`, "Content-Type": "text/csv" },
+    body: `Chassis No,Registration No,Customer Name,Mobile No,Model,Next Service Date\nMATLIVE9,RJ14LV0009,Live Customer,9876500209,Nexon,${todayIso()}`,
+  });
+  assert.equal(response.status, 200);
+}
+
 function tokenFromUrl(url, prefix) {
   const match = String(url || "").match(new RegExp(`${prefix}/([a-f0-9]+)`));
   return match ? match[1] : "";
@@ -57,7 +71,7 @@ function tokenFromUrl(url, prefix) {
 async function startDesk(extraEnv = {}) {
   const dbDir = mkdtempSync(join(tmpdir(), "staff-alert-test-"));
   const dbPath = join(dbDir, "test.sqlite");
-  const port = 19300 + Math.floor(Math.random() * 600);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {
@@ -519,6 +533,7 @@ test("live booking sends staff_booking_alert to every saved team number", async 
       token: adminToken,
       body: { name: "Floor lead", mobile: "9000000199" },
     });
+    await importCustomer(base, adminToken);
     const dashboard = await json(base, "/api/dashboard", { token: adminToken });
     const customer = dashboard.data.customers.find((row) => row.mobile);
     const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });
@@ -572,6 +587,7 @@ test("failed staff booking WhatsApp is recorded and retried", async () => {
       token: adminToken,
       body: { name: "cre", mobile: "8890589911" },
     });
+    await importCustomer(base, adminToken);
     const dashboard = await json(base, "/api/dashboard", { token: adminToken });
     const customer = dashboard.data.customers.find((row) => row.mobile);
     const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });

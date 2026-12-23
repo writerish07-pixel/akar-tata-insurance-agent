@@ -2,6 +2,7 @@ import { randomBytes } from "node:crypto";
 import { db, getUserSettings, nowIso } from "./db.js";
 import { BOOKING_CONFIRMATION_TEMPLATE } from "./templates.js";
 import { sendWhatsApp } from "./whatsapp.js";
+import { workshopOwnerId } from "./workshop.js";
 
 export const STAFF_TEMPLATES = {
   booking: {
@@ -56,11 +57,6 @@ export function indiaParts(now = appNow()) {
 
 export function indiaSlotInstant(date, time) {
   return new Date(`${date}T${String(time || "00:00")}:00+05:30`);
-}
-
-export function workshopOwnerId() {
-  const admin = db.prepare("SELECT id FROM users WHERE role = 'admin' AND active = 1 ORDER BY id LIMIT 1").get();
-  return admin ? admin.id : 0;
 }
 
 export function normalizeTeamMobile(value) {
@@ -287,7 +283,7 @@ export function markStaffArrival(token, arrival) {
     return { ok: true, alreadySaved: true, page: staffPagePayload("arrival", booking), customerId: booking.customer_id };
   }
   if (value === "arrived") {
-    db.prepare("UPDATE bookings SET arrival = 'arrived' WHERE id = ?").run(booking.id);
+    db.prepare("UPDATE bookings SET arrival = 'arrived', arrived_at = ? WHERE id = ?").run(appNow().toISOString(), booking.id);
     const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
     return { ok: true, page: staffPagePayload("arrival", updated), customerId: booking.customer_id };
   }
@@ -300,6 +296,8 @@ export function markStaffArrival(token, arrival) {
   };
 }
 
+const MAX_ALERT_ATTEMPTS = 6;
+const alertsInFlight = new Set();
 const SUCCESS_STATUSES = new Set(["sent", "recorded"]);
 
 function retryWaitMs() {
@@ -336,6 +334,7 @@ function shouldSendStaffAlert(booking, kind, number, { retrying = false } = {}) 
   if (latest && SUCCESS_STATUSES.has(latest.status)) return false;
   if (retrying && kind === "booking" && !latest && bookingAlertDelivered(booking.id)) return false;
   if (latest && latest.status === "failed") {
+    if ((latest.attempts || 1) >= MAX_ALERT_ATTEMPTS) return false;
     const wait = retryWaitMs();
     const attemptedAt = Date.parse(latest.created_at);
     if (wait > 0 && Number.isFinite(attemptedAt) && Date.now() - attemptedAt < wait) return false;
@@ -375,18 +374,26 @@ async function sendStaffKind(booking, kind, options = {}) {
   let attempted = 0;
   for (const number of numbers) {
     if (!shouldSendStaffAlert(ready, kind, number, options)) continue;
+    const flightKey = `${ready.id}:${kind}:${number.mobile}`;
+    if (alertsInFlight.has(flightKey)) continue;
+    alertsInFlight.add(flightKey);
     attempted += 1;
-    const result = await sendWhatsApp({
-      mobile: number.mobile,
-      body,
-      templateName: template.name,
-      templateVariables: variables,
-    });
+    let result;
+    try {
+      result = await sendWhatsApp({
+        mobile: number.mobile,
+        body,
+        templateName: template.name,
+        templateVariables: variables,
+      });
+    } finally {
+      alertsInFlight.delete(flightKey);
+    }
     const previous = latestStaffAlert(ready.id, kind, number.mobile);
     if (previous && previous.status === "failed") {
       db.prepare(
         `UPDATE staff_alert_log
-         SET team_number_id = ?, body = ?, staff_url = ?, wa_id = ?, status = ?, error = ?, created_at = ?
+         SET team_number_id = ?, body = ?, staff_url = ?, wa_id = ?, status = ?, error = ?, created_at = ?, attempts = attempts + 1
          WHERE id = ?`
       ).run(
         number.id,

@@ -1,3 +1,7 @@
+import { createHmac, timingSafeEqual } from "node:crypto";
+
+const REQUEST_TIMEOUT_MS = Number(process.env.WHATSAPP_TIMEOUT_MS || 20000);
+
 function botspaceBaseUrl() {
   return String(process.env.BOTSPACE_BASE_URL || "https://public-api.bot.space").replace(/\/$/, "");
 }
@@ -62,6 +66,7 @@ async function graphSend(payload) {
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -92,6 +97,7 @@ async function botspaceRequest(path, { method = "GET", payload } = {}) {
     method,
     headers: payload ? { "Content-Type": "application/json" } : undefined,
     body: payload ? JSON.stringify(payload) : undefined,
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
@@ -237,7 +243,16 @@ export async function sendWhatsApp({
       : await sendViaMeta({ mobile, body, bookingUrl, templateName, templateVariables });
     return { ok: true, mode: "live", status: "sent", waId };
   } catch (error) {
-    return { ok: false, mode: "live", status: "failed", waId: "", error: error.message };
+    // After a timeout nobody knows whether WhatsApp took the message, so it must not be retried automatically.
+    const uncertain = error.name === "TimeoutError";
+    return {
+      ok: false,
+      mode: "live",
+      status: "failed",
+      waId: "",
+      uncertain,
+      error: uncertain ? "WhatsApp did not answer in time. The message may or may not have gone out." : error.message,
+    };
   }
 }
 
@@ -293,7 +308,9 @@ function normalizeTemplate(row) {
 async function botspaceGet(path) {
   const channelId = encodeURIComponent(process.env.BOTSPACE_CHANNEL_ID);
   const apiKey = encodeURIComponent(process.env.BOTSPACE_API_KEY);
-  const response = await fetch(`${botspaceBaseUrl()}/v1/${channelId}/${path}${path.includes("?") ? "&" : "?"}apiKey=${apiKey}`);
+  const response = await fetch(`${botspaceBaseUrl()}/v1/${channelId}/${path}${path.includes("?") ? "&" : "?"}apiKey=${apiKey}`, {
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
+  });
   const data = await response.json().catch(() => ({}));
   if (!response.ok) {
     const reason =
@@ -349,6 +366,29 @@ export async function listBotspaceApprovedTemplates() {
   return approved;
 }
 
+function sameText(left, right) {
+  const a = Buffer.from(String(left || ""));
+  const b = Buffer.from(String(right || ""));
+  return a.length > 0 && a.length === b.length && timingSafeEqual(a, b);
+}
+
+export function webhookProtected() {
+  return Boolean(process.env.WEBHOOK_SECRET || process.env.WHATSAPP_APP_SECRET);
+}
+
+// Botspace: put ?token=<WEBHOOK_SECRET> on the callback URL. Meta: signs the body with the app secret.
+export function webhookAllowed(req, url, rawBody) {
+  if (!webhookProtected()) return true;
+  if (process.env.WEBHOOK_SECRET) {
+    if (sameText(url.searchParams.get("token") || req.headers["x-webhook-secret"], process.env.WEBHOOK_SECRET)) return true;
+  }
+  if (process.env.WHATSAPP_APP_SECRET) {
+    const expected = `sha256=${createHmac("sha256", process.env.WHATSAPP_APP_SECRET).update(rawBody).digest("hex")}`;
+    if (sameText(req.headers["x-hub-signature-256"], expected)) return true;
+  }
+  return false;
+}
+
 export function verifyWebhook(query) {
   const mode = query.get("hub.mode");
   const token = query.get("hub.verify_token");
@@ -390,9 +430,24 @@ function parseBotspaceEvent(event) {
   };
 }
 
+function parseMetaStatuses(payload) {
+  return (payload.entry || []).flatMap((entry) =>
+    (entry.changes || []).flatMap((change) =>
+      ((change.value && change.value.statuses) || [])
+        .filter((item) => item && item.id)
+        .map((item) => ({
+          waId: String(item.id),
+          status: String(item.status || "sent").toLowerCase(),
+          failedReason: item.errors && item.errors[0] ? String(item.errors[0].title || item.errors[0].message || "") : "",
+        }))
+    )
+  );
+}
+
 export function parseDeliveryUpdates(payload) {
   if (!payload) return [];
   if (Array.isArray(payload)) return payload.flatMap((item) => parseDeliveryUpdates(item));
+  if (Array.isArray(payload.entry)) return parseMetaStatuses(payload);
   if (payload.event && payload.event !== "delivery-update") return [];
   if (!payload.event && !payload.status && !payload.failedReason) return [];
   if (payload.event !== "delivery-update") return [];

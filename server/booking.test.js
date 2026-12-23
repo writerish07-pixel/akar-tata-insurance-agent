@@ -6,6 +6,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -40,7 +42,7 @@ async function json(base, path, { method = "GET", token, body } = {}) {
 
 test("staff confirm a booking, record a local confirmation, and mark arrival", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "booking-test-"));
-  const port = 19000 + Math.floor(Math.random() * 1000);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {

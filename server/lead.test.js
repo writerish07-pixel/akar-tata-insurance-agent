@@ -7,6 +7,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { todayIso } from "./csv.js";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -41,7 +43,7 @@ async function json(base, path, { method = "GET", token, body } = {}) {
 
 test("admin and CRM staff can add one customer by hand", async () => {
   const dbDir = mkdtempSync(join(tmpdir(), "lead-test-"));
-  const port = 19700 + Math.floor(Math.random() * 200);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {

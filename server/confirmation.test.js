@@ -8,6 +8,8 @@ import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 import { twoHourReminderAt } from "./templates.js";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -49,7 +51,7 @@ function csvFor(rows) {
 async function startDesk() {
   const dbDir = mkdtempSync(join(tmpdir(), "confirmation-test-"));
   const dbPath = join(dbDir, "test.sqlite");
-  const port = 19600 + Math.floor(Math.random() * 300);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {

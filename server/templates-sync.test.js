@@ -7,6 +7,8 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { fileURLToPath } from "node:url";
 
+import { freePort } from "./free-port.js";
+
 const root = fileURLToPath(new URL("..", import.meta.url));
 
 function waitFor(ms) {
@@ -39,9 +41,9 @@ async function json(base, path, { method = "GET", token, body } = {}) {
   return { response, data };
 }
 
-function startDesk(env) {
+async function startDesk(env) {
   const dbDir = mkdtempSync(join(tmpdir(), "templates-sync-"));
-  const port = 19400 + Math.floor(Math.random() * 400);
+  const port = await freePort();
   const child = spawn(process.execPath, ["--experimental-sqlite", "server/index.js"], {
     cwd: root,
     env: {
@@ -112,7 +114,7 @@ test("customer template sync stores every approved Botspace template and skips o
   });
   await new Promise((resolve) => botspace.listen(0, "127.0.0.1", resolve));
   const botspacePort = botspace.address().port;
-  const desk = startDesk({
+  const desk = await startDesk({
     BOTSPACE_API_KEY: "test-key",
     BOTSPACE_CHANNEL_ID: "channel-1",
     BOTSPACE_BASE_URL: `http://127.0.0.1:${botspacePort}`,
@@ -164,7 +166,7 @@ test("customer template sync stores every approved Botspace template and skips o
 });
 
 test("template sync reports missing Botspace credentials instead of an empty success", async () => {
-  const desk = startDesk({});
+  const desk = await startDesk({});
   try {
     await waitForHealth(desk.base);
     const login = await json(desk.base, "/api/login", {
