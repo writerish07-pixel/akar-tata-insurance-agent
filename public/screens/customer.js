@@ -1,6 +1,6 @@
 // Everything staff do with one customer: the side panel and its dialogs.
 import {
-  $, actions, addDays, api, busy, capital, date, dialog, due, html, mobile, nearDate, passed, patch, plate, post, put, sendStatus,
+  $, actions, addDays, api, busy, callWhen, capital, date, dialog, due, html, mobile, nearDate, passed, patch, plate, post, put, sendStatus,
   slot, stampDate, stampTime, telLink, templateLabel, time, toast, todayIso,
 } from "../ui.js";
 
@@ -167,20 +167,23 @@ export function bookingBox(row) {
   const state = arrived ? "Arrived" : booking.status === "confirmed" ? "Confirmed" : "Booked, not confirmed yet";
   const canMessage = row.mobile && !row.optedOut && !row.mobileBad;
   const unsent = booking.status === "confirmed" && !arrived && !past && !row.bookingConfirmation?.sent;
+  const calledAt = callWhen(booking);
   const facts = [
     unsent && (canMessage ? "The confirmation WhatsApp has not reached the customer" : "No confirmation WhatsApp, because messages are stopped"),
     booking.transport === "pickup" && "Collect the car from home",
-    booking.contactStatus === "contacted" && "The team has called the customer",
-    booking.contactStatus === "not_contacted" && "The team could not reach the customer",
+    booking.contactStatus === "contacted" && `The team has called the customer${calledAt ? `, ${calledAt}` : ""}`,
+    booking.contactStatus === "not_contacted" && `The team could not reach the customer${calledAt ? `, ${calledAt}` : ""}`,
+    !booking.contactStatus && "The team has not marked a call yet",
     row.bookingConfirmation?.sent && "Confirmation WhatsApp sent",
     row.twoHourReminder?.sent && "2-hour reminder sent",
     !arrived && !row.twoHourReminder?.sent && row.twoHourReminder?.scheduledAt && !past && canMessage && `2-hour reminder at ${stampTime(row.twoHourReminder.scheduledAt)}`,
   ].filter(Boolean);
+  const canConfirm = !arrived && booking.status !== "confirmed" && !past && booking.contactStatus === "contacted";
   return html`<div class="slot-box">
     <strong>${capital(slot(booking))}</strong><br>${state}
     ${facts.map((fact) => html`<br><span class="small soft">${fact}</span>`)}
     <div class="row">
-      ${!arrived && booking.status !== "confirmed" && !past ? html`<button type="button" class="pri" data-do="confirm">Confirm booking</button>` : ""}
+      ${canConfirm ? html`<button type="button" class="pri" data-do="confirm">Confirm booking</button>` : ""}
       ${unsent && canMessage ? html`<button type="button" class="pri" data-do="confirm">Send confirmation WhatsApp</button>` : ""}
       ${!arrived && started ? html`<button type="button" class="${booking.status === "confirmed" || past ? "pri" : "sec"}" data-do="arrived">Arrived</button>` : ""}
       ${!arrived && started ? html`<button type="button" class="sec" data-do="missed">Did not come</button>` : ""}

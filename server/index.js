@@ -224,6 +224,7 @@ function publicBooking(booking) {
     arrival: booking.arrival || "waiting",
     confirmedAt: booking.confirmed_at || "",
     contactStatus: booking.contact_status || "",
+    contactedAt: booking.contacted_at || "",
     transport: booking.transport || "drive",
     closed: !isActiveBooking(booking),
     followUpReminderAt: booking.follow_up_reminder_at || "",
@@ -723,6 +724,27 @@ function staffBookingByContactToken(token) {
   return db.prepare("SELECT * FROM bookings WHERE contact_token = ?").get(String(token || ""));
 }
 
+function markBookingConfirmed(bookingId, at = nowIso()) {
+  db.prepare(
+    `UPDATE bookings
+     SET status = 'confirmed', confirmed_at = COALESCE(NULLIF(confirmed_at, ''), ?)
+     WHERE id = ? AND status = 'booked'`
+  ).run(at, bookingId);
+}
+
+// Older staff-link sends saved the WhatsApp without marking the slot confirmed.
+function repairStaffConfirmations() {
+  const rows = db
+    .prepare(
+      `SELECT id, confirmation_sent_at FROM bookings
+       WHERE status = 'booked'
+         AND confirmation_sent_at IS NOT NULL AND confirmation_sent_at != ''
+         AND (closed_at IS NULL OR closed_at = '')`
+    )
+    .all();
+  for (const booking of rows) markBookingConfirmed(booking.id, booking.confirmation_sent_at);
+}
+
 async function sendStaffContactConfirmation(token) {
   const booking = staffBookingByContactToken(token);
   if (!booking) return { error: "This staff link is not valid", status: 404 };
@@ -731,15 +753,16 @@ async function sendStaffContactConfirmation(token) {
     return { error: "This booking is closed", status: 409, page };
   }
   if (bookingAlreadyReceivedConfirmation(db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id), booking)) {
-    return { ok: true, alreadySent: true, page };
+    markBookingConfirmed(booking.id, booking.confirmation_sent_at || nowIso());
+    return { ok: true, alreadySent: true, page: getStaffPage("contact", token) };
   }
   if (booking.contact_status !== "contacted") {
     return { error: "Mark Contacted before sending the confirmation WhatsApp.", status: 409, page };
   }
   const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id);
   const confirmation = await sendBookingConfirmation(customer, booking);
-  const updatedPage = getStaffPage("contact", token);
   if (!confirmation.ok) {
+    const updatedPage = getStaffPage("contact", token);
     return {
       error: confirmation.error || "Could not send the confirmation WhatsApp.",
       status: 502,
@@ -747,7 +770,8 @@ async function sendStaffContactConfirmation(token) {
       confirmation,
     };
   }
-  return { ok: true, alreadySent: Boolean(confirmation.alreadySent), page: updatedPage, confirmation };
+  markBookingConfirmed(booking.id);
+  return { ok: true, alreadySent: Boolean(confirmation.alreadySent), page: getStaffPage("contact", token), confirmation };
 }
 
 function scheduleBookingFollowUp(bookingId, slotDate, slotTime) {
@@ -1888,6 +1912,10 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: "This booking is already confirmed" });
       return;
     }
+    if (!again && booking.contact_status !== "contacted") {
+      send(res, 409, { error: "Mark that the team called the customer before confirming the booking" });
+      return;
+    }
     if (!again) db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(nowIso(), booking.id);
     const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
     const alreadySent = bookingAlreadyReceivedConfirmation(customer, updated);
@@ -2244,6 +2272,7 @@ if (admin) assignOrphanRows(admin.id);
 seedWorkshop();
 closeFinishedVisits();
 repairFollowUpTimes();
+repairStaffConfirmations();
 repairMobiles();
 // A restart in the middle of a campaign: pressing Send again reaches only the customers who were missed.
 db.prepare("UPDATE campaigns SET status = 'stopped' WHERE status = 'sending'").run();

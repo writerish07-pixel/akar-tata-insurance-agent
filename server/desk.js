@@ -318,6 +318,7 @@ export function createDesk(app) {
             unread: Boolean(item.chat.last_in && item.chat.last_in > (read.get(item.customer.id) || 0)),
             assignedTo: item.customer.assigned_to,
             assignedName: names.get(item.customer.assigned_to) || "",
+            booking: app.publicBooking(item.active),
           };
         }),
       staff: staffNames(),

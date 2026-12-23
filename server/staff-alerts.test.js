@@ -268,6 +268,7 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     const afterContact = await json(base, "/api/crm", { token: staffToken });
     const crmRow = afterContact.data.bookings.find((row) => row.id === customer.id);
     assert.equal(crmRow.booking.contactStatus, "contacted");
+    assert.ok(crmRow.booking.contactedAt);
     assert.equal(crmRow.booking.status, "booked");
 
     const thread = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
@@ -281,7 +282,17 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     });
     assert.equal(changed.data.booking.contactStatus, "not_contacted");
     assert.equal(changed.data.confirmation.canSend, false);
+    const blocked = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
+      method: "POST",
+      token: staffToken,
+    });
+    assert.equal(blocked.response.status, 409);
 
+    const calledAgain = await json(base, `/api/staff/contact/${contactToken}`, {
+      method: "POST",
+      body: { mark: "contacted" },
+    });
+    assert.equal(calledAgain.data.booking.contactStatus, "contacted");
     const confirmed = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",
       token: staffToken,
@@ -638,6 +649,7 @@ test("failed staff booking WhatsApp is recorded and retried", async () => {
     const sent = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
     assert.equal(sent.response.status, 200);
     assert.equal(sent.data.confirmation.sent, true);
+    assert.equal(sent.data.booking.status, "confirmed");
     const confirmSends = mock.received.filter((item) => item.body && item.body.templateId === "booking_confirmed_jaipur");
     assert.equal(confirmSends.length, 1);
     assert.equal(mock.received.some((item) => item.body && item.body.templateId === "booking_confirmed"), false);

@@ -1,4 +1,4 @@
-import { $, actions, api, busy, capital, date, debounce, due, html, mobile, plate, plural, put, slot, toast } from "../ui.js";
+import { $, actions, api, busy, callState, capital, date, debounce, due, html, mobile, plate, plural, put, slot, toast } from "../ui.js";
 import { customerPanel, editDialog, panelHint } from "./customer.js";
 
 const STATUSES = [
@@ -31,7 +31,12 @@ export async function uploadFile(input) {
 }
 
 function standing(row) {
-  if (row.booking) return row.booking.arrival === "arrived" ? "Arrived" : `Booked ${slot(row.booking)}`;
+  if (row.booking) {
+    if (row.booking.arrival === "arrived") return "Arrived";
+    const booked = `Booked ${slot(row.booking)}`;
+    if (row.booking.status === "confirmed") return `${booked}. Confirmed`;
+    return `${booked}. ${callState(row.booking)}`;
+  }
   if (row.noShow) return "Did not come";
   if (row.mobileBad) return "Wrong number";
   if (row.optedOut) return "Asked for no messages";

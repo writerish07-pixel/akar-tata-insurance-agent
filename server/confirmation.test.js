@@ -127,6 +127,17 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
     assert.equal(afterBook.data.messages.some((message) => message.templateName === "booking_confirmed_jaipur"), false);
     assert.equal(afterBook.data.messages.some((message) => message.templateName === "service_booking_confirmed"), false);
     assert.equal(afterBook.data.customer.booking.followUpReminderAt, booked.data.followUpReminderAt);
+    assert.equal(afterBook.data.customer.booking.contactStatus, "");
+    const chatsBefore = await json(base, "/api/chats?view=all", { token: staffToken });
+    const chatBefore = chatsBefore.data.chats.find((row) => row.id === customer.id);
+    assert.equal(chatBefore.booking.contactStatus, "");
+    assert.equal(chatBefore.booking.status, "booked");
+    const tooSoon = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
+      method: "POST",
+      token: staffToken,
+    });
+    assert.equal(tooSoon.response.status, 409);
+    assert.match(tooSoon.data.error, /called the customer/);
 
     const booking = bookingRow(dbPath, customer.id);
     assert.ok(booking.contact_token);
@@ -155,12 +166,20 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
     assert.equal(contacted.response.status, 200);
     assert.equal(contacted.data.booking.status, "booked");
     assert.equal(contacted.data.confirmation.canSend, true);
+    const afterCall = await json(base, `/api/customers/${customer.id}`, { token: staffToken });
+    assert.equal(afterCall.data.customer.booking.contactStatus, "contacted");
+    assert.ok(afterCall.data.customer.booking.contactedAt);
+    assert.equal(afterCall.data.customer.booking.status, "booked");
+    const chatsCalled = await json(base, "/api/chats?view=all", { token: staffToken });
+    const chatCalled = chatsCalled.data.chats.find((row) => row.id === customer.id);
+    assert.equal(chatCalled.booking.contactStatus, "contacted");
+    assert.ok(chatCalled.booking.contactedAt);
 
     const sent = await json(base, `/api/staff/contact/${contactToken}/confirmation`, { method: "POST" });
     assert.equal(sent.response.status, 200);
     assert.equal(sent.data.confirmation.sent, true);
     assert.equal(sent.data.confirmation.canSend, false);
-    assert.equal(sent.data.booking.status, "booked");
+    assert.equal(sent.data.booking.status, "confirmed");
 
     const afterSend = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     const confirmations = afterSend.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur");
@@ -179,14 +198,19 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
     const afterSecond = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
     assert.equal(afterSecond.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
 
+    const afterStaffConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
+    assert.equal(afterStaffConfirm.data.customer.booking.status, "confirmed");
+    assert.equal(afterStaffConfirm.data.customer.bookingConfirmation.sent, true);
+    const chatsConfirmed = await json(base, "/api/chats?view=all", { token: staffToken });
+    const chatConfirmed = chatsConfirmed.data.chats.find((row) => row.id === customer.id);
+    assert.equal(chatConfirmed.booking.status, "confirmed");
     const confirmed = await json(base, `/api/customers/${customer.id}/confirm-booking`, {
       method: "POST",
       token: staffToken,
     });
-    assert.equal(confirmed.response.status, 200);
-    assert.equal(confirmed.data.booking.status, "confirmed");
-    assert.equal(confirmed.data.alreadySent, true);
+    assert.equal(confirmed.response.status, 409);
     const afterConfirm = await json(base, `/api/threads/${customer.id}`, { token: staffToken });
+    assert.equal(afterConfirm.data.customer.booking.status, "confirmed");
     assert.equal(afterConfirm.data.messages.filter((message) => message.templateName === "booking_confirmed_jaipur").length, 1);
     assert.equal(afterConfirm.data.messages.some((message) => /is confirmed for/.test(message.body)), false);
 
@@ -219,6 +243,11 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
       body: { date: secondSlots.data.slots.days[0], time: secondSlots.data.slots.times[1] || secondSlots.data.slots.times[0] },
     });
     assert.equal(secondBooked.response.status, 200);
+    const secondBookingBefore = bookingRow(dbPath, second.id);
+    await json(base, `/api/staff/contact/${secondBookingBefore.contact_token}`, {
+      method: "POST",
+      body: { mark: "contacted" },
+    });
     const deskConfirm = await json(base, `/api/customers/${second.id}/confirm-booking`, {
       method: "POST",
       token: staffToken,
@@ -282,6 +311,7 @@ test("a failed confirmation send stays retryable", async () => {
     assert.equal(failed.response.status, 502);
     assert.equal(failed.data.page.confirmation.sent, false);
     assert.equal(failed.data.page.confirmation.canSend, true);
+    assert.equal(failed.data.page.booking.status, "booked");
     const retryPage = await json(base, `/api/staff/contact/${booking.contact_token}`);
     assert.equal(retryPage.data.confirmation.canSend, true);
   } finally {

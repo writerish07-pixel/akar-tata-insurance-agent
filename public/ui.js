@@ -249,6 +249,19 @@ const TEMPLATES = {
 };
 export const templateLabel = (name) => TEMPLATES[name] || name;
 
+export function callWhen(booking) {
+  return booking?.contactedAt ? `${stampDate(booking.contactedAt, { short: true })}, ${stampTime(booking.contactedAt)}` : "";
+}
+
+export function callState(booking) {
+  if (!booking) return "";
+  const when = callWhen(booking);
+  const suffix = when ? `, ${when}` : "";
+  if (booking.contactStatus === "contacted") return `Team has called${suffix}`;
+  if (booking.contactStatus === "not_contacted") return `Team could not reach them${suffix}`;
+  return "Not called yet";
+}
+
 const SEND_STATUS = { recorded: "Saved, not sent", accepted: "Sent", sent: "Sent", delivered: "Delivered", read: "Read", failed: "Not delivered", skipped: "Skipped", received: "", web: "On the booking page" };
 export const sendStatus = (status) => SEND_STATUS[status] ?? capital(status);
 
