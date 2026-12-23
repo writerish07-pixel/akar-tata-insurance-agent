@@ -1,5 +1,5 @@
 import { addDaysIso, diffDays, parseDate, toIso, todayIso } from "./csv.js";
-import { db, getUserSettings, nowIso } from "./db.js";
+import { db, getUserSettings, nowIso, transaction } from "./db.js";
 import { dayClosed, openSlots, slotCounts, slotProblem, slotSettings } from "./slots.js";
 import { activeBookingFor, appNow, failedTeamAlerts } from "./staff-alerts.js";
 import { slotDateTime } from "./templates.js";
@@ -17,6 +17,16 @@ const CALL_RESULTS = {
 };
 const DROPPED = "('cancelled', 'moved', 'lapsed')";
 const PAGE_SIZE = 50;
+const CUSTOMER_TABLES = ["messages", "bookings", "booking_tokens", "staff_alert_log", "due_reminder_sends", "reminder_attempts", "call_logs", "thread_reads"];
+
+function deleteCustomer(customerId) {
+  transaction(() => {
+    for (const table of CUSTOMER_TABLES) {
+      db.prepare(`DELETE FROM ${table} WHERE customer_id = ?`).run(customerId);
+    }
+    db.prepare("DELETE FROM customers WHERE id = ?").run(customerId);
+  });
+}
 
 const plain = (text) => String(text || "").trim().toLowerCase().replace(/[.!।]+$/, "");
 export const isStopText = (text) => /^(stop|unsubscribe|stop (messages?|msg)|band karo|बंद|बंद (करो|करें)|रोको)$/.test(plain(text));
@@ -571,7 +581,10 @@ export function createDesk(app) {
 
   function matches(method, pathname) {
     const customer = pathname.match(CUSTOMER);
-    return Boolean((customer && (method === "PATCH" ? !customer[2] : method === "POST" && customer[2])) || (method === "POST" && THREAD.test(pathname)));
+    return Boolean(
+      (customer && ((method === "PATCH" || method === "DELETE") ? !customer[2] : method === "POST" && customer[2])) ||
+        (method === "POST" && THREAD.test(pathname))
+    );
   }
 
   async function handle({ method, url, user, body, ownerId }) {
@@ -619,6 +632,10 @@ export function createDesk(app) {
       return { body: { ok: true, ...chatDetails(find()) } };
     }
     if (method === "PATCH") problem = editCustomer(customer, user, body);
+    if (method === "DELETE") {
+      deleteCustomer(customer.id);
+      return { body: { ok: true } };
+    }
     if (match[2] === "call") problem = saveCall(customer, user, body);
     if (match[2] === "book") return staffBook(customer, user, ownerId, body);
     if (match[2] === "dismiss") {

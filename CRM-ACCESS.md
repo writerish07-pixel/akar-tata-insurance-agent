@@ -27,7 +27,7 @@ Old addresses (`#admin`, `#crm`, `#inbox`, `#customer`) open the matching new sc
 - Save the result of a call, a call-back day and a team note
 - Book, confirm, move and cancel a service, and mark **Arrived** or **Did not come**
 - Send one reminder or a campaign
-- Upload Excel or CSV, download the sample, add and edit customers
+- Upload Excel or CSV, download the sample, add, edit and delete customers
 
 ## Only admins can
 

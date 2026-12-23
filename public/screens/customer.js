@@ -221,7 +221,7 @@ function panelView({ customer, history, note, noteBy, noteAt }, { admin, chat })
       ${customer.extendedEnd ? html`<dt>Extended warranty</dt><dd>${date(customer.extendedEnd)}</dd>` : ""}
       <dt>Chassis</dt><dd>${customer.chassis}</dd>
     </dl>
-    <div class="row"><button type="button" class="link" data-do="edit">Edit details</button>${admin ? html`<a class="link" href="#messages/${customer.id}">See the reminder text</a>` : ""}</div>
+    <div class="row"><button type="button" class="link" data-do="edit">Edit details</button>${admin ? html`<a class="link" href="#messages/${customer.id}">See the reminder text</a>` : ""}<button type="button" class="link" data-do="delete">Delete customer</button></div>
     <h3>History</h3>
     ${history.length ? html`<ol class="history">${history.map((event) => html`<li><span>${when(event)}</span><span>${eventText(event)}</span></li>`)}</ol>` : html`<p class="small soft">Nothing yet.</p>`}`;
 }
@@ -296,6 +296,17 @@ export function customerPanel(root, { admin, chat = false, onChange, onClose } =
     book: (button) => busy(button, () => bookDialog(id, record.customer.name, { onDone: saved })),
     move: (button) => busy(button, () => bookDialog(id, record.customer.name, { moving: true, onDone: saved })),
     edit: () => editDialog(record.customer, { onDone: saved }),
+    delete: () =>
+      dialog(`Delete ${record.customer.name}`, html`<p>This removes the customer and their bookings, messages, reminders and team alerts. This cannot be undone.</p>`, {
+        submit: "Delete",
+        danger: true,
+        onSubmit: async () => {
+          await api(`/api/customers/${id}`, { method: "DELETE" });
+          toast("Customer deleted.");
+          close();
+          onChange?.();
+        },
+      }),
     number: () => editDialog(record.customer, { onDone: saved, focus: "mobile" }),
     numberok: (button) => run(button, () => patch(`/api/customers/${id}`, { mobileBad: false })),
     resume: (button) => run(button, () => patch(`/api/customers/${id}`, { optedOut: false })),
