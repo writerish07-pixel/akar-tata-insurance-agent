@@ -71,9 +71,17 @@
             <article class="stat"><p>Contacted</p><strong id="stat-contacted">0</strong><span>Staff contact mark</span></article>
             <article class="stat"><p>No-shows</p><strong id="stat-noshows">0</strong><span>Did not arrive</span></article>
             <article class="stat"><p>Follow-up restarted</p><strong id="stat-followup-restarted">0</strong><span>After a no-show</span></article>
-            <article class="stat"><p>Staff alerts</p><strong id="stat-staff-alerts">0</strong><span>Team WhatsApp</span></article>
+            <article class="stat"><p>Staff alerts</p><strong id="stat-staff-alerts">0</strong><span id="stat-staff-alerts-note">Team WhatsApp</span></article>
             <article class="stat"><p>Team numbers</p><strong id="stat-team-numbers">0</strong><span>Saved mobiles</span></article>
           </div>
+
+          <section class="panel" aria-labelledby="staff-alerts-heading">
+            <div class="panel-head">
+              <h3 id="staff-alerts-heading">Staff alerts</h3>
+              <p class="hint">Read-only. A failed team WhatsApp stays listed here with the send error.</p>
+            </div>
+            <ul class="campaigns" id="staff-alert-list"></ul>
+          </section>
 
         </section>
 
@@ -190,6 +198,11 @@
               <button type="button" class="btn ghost small hidden" id="cancel-team-number">Cancel edit</button>
             </div>
             <ul class="key-list" id="team-number-list"></ul>
+            <div class="panel-head">
+              <h3 id="staff-alert-settings-heading">Staff alert sends</h3>
+              <p class="hint">Each booking WhatsApp to a saved team number is listed here. Failed sends show the Botspace or WhatsApp error.</p>
+            </div>
+            <ul class="campaigns" id="settings-staff-alert-list"></ul>
           </section>
 
           <section class="panel settings-panel hidden" id="upload-keys-panel" data-settings-panel="office" aria-labelledby="upload-keys-heading">

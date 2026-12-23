@@ -108,7 +108,10 @@ function showSettingsTab(tab) {
   document.querySelectorAll("[data-settings-panel]").forEach((panel) => {
     panel.classList.toggle("hidden", panel.dataset.settingsPanel !== tab);
   });
-  if (tab === "mobile") loadTeamNumbers();
+  if (tab === "mobile") {
+    loadTeamNumbers();
+    if (state.dashboard) renderStaffAlertLists(state.dashboard.staffAlertSends || []);
+  }
   if (tab === "office") loadUploadKeys();
 }
 
@@ -239,6 +242,29 @@ function staffAlertKind(kind) {
   return "Booking alert";
 }
 
+function staffAlertStatus(item) {
+  if (item.status === "failed") return item.error ? `failed · ${item.error}` : "failed";
+  return item.status || "recorded";
+}
+
+function renderStaffAlertLists(alerts) {
+  const html = alerts.length
+    ? alerts
+        .map(
+          (item) => `<li>
+            <strong>${escapeHtml(item.templateName)}</strong>
+            <p>${escapeHtml(staffAlertKind(item.kind))} · ${escapeHtml(item.teamName || item.name)} · ${escapeHtml(displayTeamMobile(item.mobile))} · ${escapeHtml(staffAlertStatus(item))} · ${escapeHtml(formatStamp(item.createdAt))}</p>
+            <p class="muted">${escapeHtml(item.name)}</p>
+          </li>`
+        )
+        .join("")
+    : `<li class="muted">No staff WhatsApp recorded yet.</li>`;
+  const dashboardList = document.getElementById("staff-alert-list");
+  const settingsList = document.getElementById("settings-staff-alert-list");
+  if (dashboardList) dashboardList.innerHTML = html;
+  if (settingsList) settingsList.innerHTML = html;
+}
+
 function confirmationCell(row) {
   const confirmation = row.bookingConfirmation;
   if (!confirmation || !confirmation.sent) return `<span class="muted">Not recorded</span>`;
@@ -320,7 +346,11 @@ async function loadDashboard() {
   document.getElementById("stat-noshows").textContent = data.stats.noShows || 0;
   document.getElementById("stat-followup-restarted").textContent = data.stats.followUpRestarted || 0;
   document.getElementById("stat-staff-alerts").textContent = data.stats.staffAlertsSent || 0;
+  document.getElementById("stat-staff-alerts-note").textContent = data.stats.staffAlertsFailed
+    ? `${data.stats.staffAlertsFailed} failed`
+    : "Team WhatsApp";
   document.getElementById("stat-team-numbers").textContent = data.stats.teamNumbers || 0;
+  renderStaffAlertLists(data.staffAlertSends || []);
 
   const banner = document.getElementById("mode-banner");
   banner.textContent = `${data.connections.insights.detail} ${data.connections.whatsapp.detail}`;

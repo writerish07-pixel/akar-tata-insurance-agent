@@ -300,7 +300,50 @@ export function markStaffArrival(token, arrival) {
   };
 }
 
-async function sendStaffKind(booking, kind) {
+const SUCCESS_STATUSES = new Set(["sent", "recorded"]);
+
+function retryWaitMs() {
+  const raw = process.env.STAFF_ALERT_RETRY_MS;
+  if (raw == null || raw === "") return 5 * 60 * 1000;
+  const value = Number(raw);
+  return Number.isFinite(value) && value > 0 ? value : 0;
+}
+
+function latestStaffAlert(bookingId, kind, mobile) {
+  return db
+    .prepare(
+      `SELECT * FROM staff_alert_log
+       WHERE booking_id = ? AND kind = ? AND mobile = ?
+       ORDER BY id DESC LIMIT 1`
+    )
+    .get(bookingId, kind, mobile);
+}
+
+function bookingAlertDelivered(bookingId) {
+  return Boolean(
+    db
+      .prepare(
+        `SELECT id FROM staff_alert_log
+         WHERE booking_id = ? AND kind = 'booking' AND status IN ('sent', 'recorded')
+         LIMIT 1`
+      )
+      .get(bookingId)
+  );
+}
+
+function shouldSendStaffAlert(booking, kind, number, { retrying = false } = {}) {
+  const latest = latestStaffAlert(booking.id, kind, number.mobile);
+  if (latest && SUCCESS_STATUSES.has(latest.status)) return false;
+  if (retrying && kind === "booking" && !latest && bookingAlertDelivered(booking.id)) return false;
+  if (latest && latest.status === "failed") {
+    const wait = retryWaitMs();
+    const attemptedAt = Date.parse(latest.created_at);
+    if (wait > 0 && Number.isFinite(attemptedAt) && Date.now() - attemptedAt < wait) return false;
+  }
+  return true;
+}
+
+async function sendStaffKind(booking, kind, options = {}) {
   const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(booking.customer_id);
   if (!customer) return 0;
   const ready = ensureStaffTokens(booking);
@@ -329,35 +372,59 @@ async function sendStaffKind(booking, kind) {
   const body = fillTemplate(template.body, variables);
   const numbers = db.prepare("SELECT * FROM team_numbers WHERE owner_id = ? ORDER BY id").all(workshopOwnerId());
   let sent = 0;
+  let attempted = 0;
   for (const number of numbers) {
+    if (!shouldSendStaffAlert(ready, kind, number, options)) continue;
+    attempted += 1;
     const result = await sendWhatsApp({
       mobile: number.mobile,
       body,
       templateName: template.name,
       templateVariables: variables,
     });
-    db.prepare(
-      `INSERT INTO staff_alert_log (
-         booking_id, customer_id, team_number_id, mobile, kind, template_name, body, staff_url, wa_id, status, created_at
-       ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).run(
-      ready.id,
-      customer.id,
-      number.id,
-      number.mobile,
-      kind,
-      template.name,
-      body,
-      staffUrl,
-      result.waId || "",
-      result.status,
-      nowIso()
-    );
+    const previous = latestStaffAlert(ready.id, kind, number.mobile);
+    if (previous && previous.status === "failed") {
+      db.prepare(
+        `UPDATE staff_alert_log
+         SET team_number_id = ?, body = ?, staff_url = ?, wa_id = ?, status = ?, error = ?, created_at = ?
+         WHERE id = ?`
+      ).run(
+        number.id,
+        body,
+        staffUrl,
+        result.waId || "",
+        result.status,
+        result.error || "",
+        nowIso(),
+        previous.id
+      );
+    } else {
+      db.prepare(
+        `INSERT INTO staff_alert_log (
+           booking_id, customer_id, team_number_id, mobile, kind, template_name, body, staff_url, wa_id, status, error, created_at
+         ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ).run(
+        ready.id,
+        customer.id,
+        number.id,
+        number.mobile,
+        kind,
+        template.name,
+        body,
+        staffUrl,
+        result.waId || "",
+        result.status,
+        result.error || "",
+        nowIso()
+      );
+    }
     if (result.ok) sent += 1;
   }
-  const column =
-    kind === "booking" ? "staff_booking_alert_at" : kind === "today" ? "staff_today_alert_at" : "staff_showup_alert_at";
-  db.prepare(`UPDATE bookings SET ${column} = ? WHERE id = ?`).run(nowIso(), ready.id);
+  if (attempted || numbers.length) {
+    const column =
+      kind === "booking" ? "staff_booking_alert_at" : kind === "today" ? "staff_today_alert_at" : "staff_showup_alert_at";
+    db.prepare(`UPDATE bookings SET ${column} = ? WHERE id = ?`).run(nowIso(), ready.id);
+  }
   return sent;
 }
 
@@ -381,19 +448,23 @@ export async function processStaffAlerts(now = appNow()) {
          AND (closed_at IS NULL OR closed_at = '')`
     )
     .all();
+  let bookingSent = 0;
   let todaySent = 0;
   let showupSent = 0;
   for (const booking of bookings) {
-    if (!isActiveBooking(booking) || booking.arrival !== "waiting") continue;
-    if (!booking.staff_today_alert_at && todayAlertDue(booking, now)) {
-      todaySent += await sendStaffKind(booking, "today");
+    if (!isActiveBooking(booking)) continue;
+    bookingSent += await sendStaffKind(booking, "booking", { retrying: true });
+    const current = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
+    if (!current || !isActiveBooking(current) || current.arrival !== "waiting") continue;
+    if (todayAlertDue(current, now)) {
+      todaySent += await sendStaffKind(current, "today", { retrying: true });
     }
-    const latest = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
-    if (latest && isActiveBooking(latest) && latest.arrival === "waiting" && !latest.staff_showup_alert_at && showupAlertDue(latest, now)) {
-      showupSent += await sendStaffKind(latest, "showup");
+    const latest = db.prepare("SELECT * FROM bookings WHERE id = ?").get(current.id);
+    if (latest && isActiveBooking(latest) && latest.arrival === "waiting" && showupAlertDue(latest, now)) {
+      showupSent += await sendStaffKind(latest, "showup", { retrying: true });
     }
   }
-  return { todaySent, showupSent };
+  return { bookingSent, todaySent, showupSent };
 }
 
 export async function afterCustomerBooked(bookingId) {
