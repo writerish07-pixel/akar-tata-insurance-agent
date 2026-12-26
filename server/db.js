@@ -260,6 +260,8 @@ ensureColumn("bookings", "advisor_id", "INTEGER");
 ensureColumn("bookings", "advisor_name", "TEXT NOT NULL DEFAULT ''");
 ensureColumn("bookings", "mechanic_id", "INTEGER");
 ensureColumn("bookings", "mechanic_name", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("bookings", "repeat_cleared_by", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "team_number_id", "INTEGER");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS reminder_attempts (
@@ -334,6 +336,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_calls_customer ON call_logs(customer_id, id);
   CREATE INDEX IF NOT EXISTS idx_alerts_booking ON staff_alert_log(booking_id, kind, mobile);
 `);
+
+ensureColumn("call_logs", "callback_time", "TEXT");
+// Numbers can be used again after a delete, so bookings of a CRE who was removed must not point at the next one.
+db.exec("UPDATE bookings SET assigned_team_number_id = NULL WHERE assigned_team_number_id NOT IN (SELECT id FROM team_numbers)");
 
 const defaults = {
   dealership: "Akar Tata, Jaipur, Rajasthan",

@@ -2,6 +2,7 @@
 import { randomBytes } from "node:crypto";
 import { addDaysIso } from "./csv.js";
 import { db, getUserSettings, nowIso } from "./db.js";
+import { repeatVisits } from "./repeats.js";
 import { indiaParts } from "./staff-alerts.js";
 import { firstName, fillTemplate, vehicleLabel } from "./templates.js";
 import { whatsappStatus } from "./whatsapp.js";
@@ -153,19 +154,27 @@ const publicRating = (row) => ({
 export function serviceFigures(ownerId, first, today) {
   const visits = db
     .prepare(
-      `SELECT b.advisor_id, b.mechanic_id, COALESCE(a.name, b.advisor_name) AS advisor, COALESCE(m.name, b.mechanic_name) AS mechanic, f.rating
+      `SELECT b.advisor_id, b.mechanic_id, b.assigned_team_number_id AS cre_id, b.assigned_name AS cre, COALESCE(a.name, b.advisor_name) AS advisor, COALESCE(m.name, b.mechanic_name) AS mechanic, f.rating
        ${JOINED} WHERE c.owner_id = ? AND b.arrival = 'arrived' AND b.slot_date BETWEEN ? AND ?`
     )
     .all(ownerId, first, today);
   const average = (values) => (values.length ? Math.round((values.reduce((sum, value) => sum + value, 0) / values.length) * 10) / 10 : null);
+  const repeats = repeatVisits(ownerId, first, today);
   const people = (role) => {
     const groups = new Map();
+    const add = (id, name) => groups.has(id) || groups.set(id, { id, name, cars: 0, cameBack: 0, ratings: [] });
     for (const visit of visits) {
       const id = visit[`${role}_id`];
       if (!id) continue;
-      if (!groups.has(id)) groups.set(id, { id, name: visit[role], cars: 0, ratings: [] });
+      add(id, visit[role]);
       groups.get(id).cars += 1;
       if (visit.rating) groups.get(id).ratings.push(visit.rating);
+    }
+    for (const row of repeats) {
+      const id = row[`${role}Id`];
+      if (!id || row.clearedBy) continue;
+      add(id, row[role]);
+      groups.get(id).cameBack += 1;
     }
     return [...groups.values()]
       .map(({ ratings, ...person }) => ({ ...person, rated: ratings.length, average: average(ratings), unhappy: ratings.filter((value) => value <= UNHAPPY).length }))
@@ -187,6 +196,8 @@ export function serviceFigures(ownerId, first, today) {
     spread: [5, 4, 3, 2, 1].map((stars) => ({ stars, n: ratings.filter((value) => value === stars).length })),
     advisors: people("advisor"),
     mechanics: people("mechanic"),
+    cres: people("cre"),
+    repeats,
     // Every unhappy customer still open, however long ago. Solving it takes it off the list.
     unhappy: db
       .prepare(`SELECT ${DETAILS} ${JOINED} WHERE c.owner_id = ? AND f.rating <= ? AND f.solved_at IS NULL ORDER BY f.rated_at DESC LIMIT 50`)

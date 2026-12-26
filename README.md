@@ -40,6 +40,7 @@ Data is kept in a SQLite database, by default `data/service-desk.sqlite`. On Rai
 - **Bookings**: the week by day and time, with free places, confirm, arrival, move and cancel
 - **Chats**: customer replies, who is handling each one, ready answers, booking link
 - **Customers**: search, filter by service status, Excel or CSV upload, sample download, add, edit and delete
+- **Scorecard** (admin): one month of figures for every CRE, service advisor and mechanic, beside the month before, ready to print
 - **CRE stats** (admin and CRM): assigned, connected, confirmed, showed up, the other CRE outcomes, and turnaround
 - **Send reminders**: one campaign to a whole group, with the number who would get it before sending
 - **Messages** (admin): preview of the reminder for a customer, and which WhatsApp templates are approved
@@ -87,6 +88,10 @@ WhatsApp runs in **local mode** until Botspace credentials are set on the server
 **Giving a customer to a CRE.** In **Chats**, the assign list has everyone with a login and every saved team number. Choosing a CRE sends them a WhatsApp. If the customer has an open booking, that booking moves to the CRE and `service_booking_confirmed` is sent. If not, `staff_lead_assigned` is sent, with a link to call the customer, save the result and book a time. The link works for 30 days and stops when the customer is given to someone else. If the WhatsApp fails, the chat says so and offers **Send again**. `staff_lead_assigned` must be approved first:
 
 > Hello team, a customer has been given to you to call. Customer {{1}}, mobile {{2}}, vehicle {{3}}, reason {{4}}. Open this link to call the customer and save the result: {{5}}. Akar Tata, Jaipur, Rajasthan
+
+**CRE logins.** In **Users**, add a user with the role **CRE** and choose the saved team number it belongs to. That login opens **My day**, **My customers**, **My bookings** and **My numbers**, and only for customers given to that CRE. They can call, save the result, book, move, cancel, confirm, mark arrivals, write a note and send the booking link. The server refuses everything else. Calls saved there count in the same figures as the WhatsApp links, which keep working without a login. Removing the team number stops the login until another CRE is chosen for it.
+
+**Cars that came back.** When a car arrives within 30 days of its last visit, the dashboard lists it and counts it for the advisor and mechanic of the earlier visit, in the period it came back. **Different problem** takes it out of the figures. Bookings and the CRE's pages show "Back after … days" beforehand. Only visits marked as arrived in this app are known.
 
 **Ratings.** Off until switched on in **Settings → Reminders**. The day after a visit the customer gets `service_feedback` with a link to a 1 to 5 rating page in English and Hindi. It is sent once per visit, inside the reminder hours, never after STOP, and never for a visit more than 3 days old. A rating of 3 or less puts the chat on the waiting list and shows on the dashboard with the advisor and mechanic until someone marks it solved. The app refuses to switch this on through Botspace until the template is approved:
 

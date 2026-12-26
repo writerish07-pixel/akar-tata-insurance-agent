@@ -85,6 +85,7 @@ import {
 import { listBotspaceApprovedTemplates, parseDeliveryUpdates, parseInbound, sendWhatsApp, verifyWebhook, webhookAllowed, webhookProtected, whatsappStatus } from "./whatsapp.js";
 import { closeFinishedVisits, markLateArrival, staleAfterVisit, unmarkedBookingFor } from "./visits.js";
 import { workshopOwnerId } from "./workshop.js";
+import { createCreDesk, creRefusal, isCre, noteCreCall } from "./cre-desk.js";
 import { addWorkshopStaff, chosenStaff, listWorkshopStaff, removeWorkshopStaff, renameWorkshopStaff, saveChosenStaff } from "./workshop-staff.js";
 import { leadPage, saveLeadResult } from "./cre-leads.js";
 import { FEEDBACK_TEMPLATE, noteFeedbackFailure, ratePage, saveRating, sendDueFeedback } from "./feedback.js";
@@ -1292,7 +1293,15 @@ function listUsers() {
   return db.prepare("SELECT * FROM users ORDER BY role DESC, user_id").all().map(publicUser);
 }
 
-const ACCOUNT_ROLES = new Set(["admin", "user"]);
+const ACCOUNT_ROLES = new Set(["admin", "user", "cre"]);
+
+// A CRE login shows the customers of one saved team number, so it cannot exist without one.
+function creForLogin(body, userId = 0) {
+  const team = db.prepare("SELECT * FROM team_numbers WHERE id = ? AND owner_id = ?").get(Number(body.teamNumberId) || 0, dataOwnerId());
+  if (!team) return { error: "Choose which CRE this login is for", status: 400 };
+  const taken = db.prepare("SELECT user_id FROM users WHERE team_number_id = ? AND id != ?").get(team.id, userId);
+  return taken ? { error: `${team.name} already has the login ${taken.user_id}`, status: 409 } : { id: team.id };
+}
 
 function parseAccountRole(value, fallback = "user") {
   if (value == null || value === "") return fallback;
@@ -1698,6 +1707,20 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  if (isCre(user)) {
+    // Checked before every other route, so a new route is closed to CRE logins until it is listed.
+    const refused = creRefusal(user, req.method, pathname, dataOwnerId());
+    if (refused) {
+      send(res, refused.status, { error: refused.error });
+      return;
+    }
+    const page = creDesk.handle({ method: req.method, url, user, ownerId: dataOwnerId() });
+    if (page) {
+      send(res, 200, page);
+      return;
+    }
+  }
+
   if (await handleDesk(req, res, url, user)) return;
 
   if (req.method === "GET" && pathname === "/api/dashboard") {
@@ -1742,16 +1765,21 @@ async function handleApi(req, res, url) {
       return;
     }
     if (!role) {
-      send(res, 400, { error: "Role must be admin or CRM staff" });
+      send(res, 400, { error: "Role must be admin, CRM staff or CRE" });
       return;
     }
     if (findUserByLogin(userId)) {
       send(res, 409, { error: "That user id already exists" });
       return;
     }
+    const cre = role === "cre" ? creForLogin(body) : { id: null };
+    if (cre.error) {
+      send(res, cre.status, { error: cre.error });
+      return;
+    }
     db.prepare(
-      "INSERT INTO users (user_id, password_hash, role, active, created_at) VALUES (?, ?, ?, 1, ?)"
-    ).run(userId, hashPassword(password), role, nowIso());
+      "INSERT INTO users (user_id, password_hash, role, team_number_id, active, created_at) VALUES (?, ?, ?, ?, 1, ?)"
+    ).run(userId, hashPassword(password), role, cre.id, nowIso());
     const created = findUserByLogin(userId);
     send(res, 200, { user: publicUser(created) });
     return;
@@ -1779,14 +1807,21 @@ async function handleApi(req, res, url) {
     if (body.role != null && body.role !== "") {
       const nextRole = parseAccountRole(body.role, null);
       if (!nextRole) {
-        send(res, 400, { error: "Role must be admin or CRM staff" });
+        send(res, 400, { error: "Role must be admin, CRM staff or CRE" });
         return;
       }
       if (nextRole !== target.role && isLastActiveAdmin(target) && nextRole !== "admin") {
         send(res, 400, { error: "The last admin cannot be demoted" });
         return;
       }
-      db.prepare("UPDATE users SET role = ? WHERE id = ?").run(nextRole, target.id);
+      const cre = nextRole === "cre" ? creForLogin(body, target.id) : { id: null };
+      if (cre.error) {
+        send(res, cre.status, { error: cre.error });
+        return;
+      }
+      db.prepare("UPDATE users SET role = ?, team_number_id = ? WHERE id = ?").run(nextRole, cre.id, target.id);
+      // Chats are assigned to a CRE by name, not by login.
+      if (nextRole === "cre") db.prepare("UPDATE customers SET assigned_to = NULL WHERE assigned_to = ?").run(target.id);
     }
     if (body.active != null) {
       if (!body.active && isLastActiveAdmin(findUserById(target.id))) {
@@ -2136,6 +2171,8 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: "This booking is already confirmed" });
       return;
     }
+    // A CRE confirms because the customer said so on the call.
+    if (booking.contact_status !== "contacted") noteCreCall(user, customer.id, "talked");
     if (!again) db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(nowIso(), booking.id);
     clearCallbackIfDone(booking.id);
     const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
@@ -2518,6 +2555,8 @@ const desk = createDesk({
   audienceSummary,
   adminOverview,
 });
+
+const creDesk = createCreDesk(desk);
 
 async function handleDesk(req, res, url, user) {
   const body = req.method === "GET" || !desk.matches(req.method, url.pathname) ? {} : parseJson(await readBody(req));

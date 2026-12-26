@@ -1,5 +1,6 @@
-// Customers the admin gives to a CRE. A CRE has no login: they get a WhatsApp with a link.
+// Customers the admin gives to a CRE. The CRE gets a WhatsApp with a link that works without a login.
 import { randomBytes } from "node:crypto";
+import { addDaysIso, todayIso } from "./csv.js";
 import { db, getUserSettings, nowIso } from "./db.js";
 import { activeBookingFor, alertCre, CRE_LEAD_TEMPLATE, creAlertFor, giveBookingTo, sendCreLead, vehicleLabel } from "./staff-alerts.js";
 
@@ -107,6 +108,7 @@ export function saveLeadResult(token, body) {
   const note = String(body.note || "").trim().slice(0, 500);
   const stamp = nowIso();
   db.prepare("UPDATE cre_leads SET result = ?, note = ?, result_at = ? WHERE id = ?").run(result, note, stamp, lead.id);
+  db.prepare("UPDATE customers SET snooze_until = ? WHERE id = ?").run(result === "contacted" ? null : addDaysIso(todayIso(), 1), lead.customer_id);
   // The desk sees it in the customer's history with every other call.
   db.prepare("INSERT INTO call_logs (customer_id, user_id, user_name, result, note, created_at) VALUES (?, NULL, ?, ?, ?, ?)").run(
     lead.customer_id,
@@ -118,7 +120,7 @@ export function saveLeadResult(token, body) {
   return { ok: true };
 }
 
-export function creLeadFigures(ownerId, first) {
+export function creLeadFigures(ownerId, first, last = "9999-12-31") {
   const rows = db
     .prepare(
       `SELECT l.*, EXISTS (
@@ -126,13 +128,14 @@ export function creLeadFigures(ownerId, first) {
              AND (l.closed_at IS NULL OR b.created_at <= l.closed_at)
          ) AS booked
        FROM cre_leads l JOIN customers c ON c.id = l.customer_id
-       WHERE c.owner_id = ? AND date(l.created_at, '+330 minutes') >= ?`
+       WHERE c.owner_id = ? AND date(l.created_at, '+330 minutes') BETWEEN ? AND ?`
     )
-    .all(ownerId, first);
+    .all(ownerId, first, last);
   const people = new Map();
   for (const row of rows) {
-    if (!people.has(row.team_number_id)) people.set(row.team_number_id, { name: row.cre_name, given: 0, called: 0, notReached: 0, notMarked: 0, booked: 0 });
-    const person = people.get(row.team_number_id);
+    const key = `${row.team_number_id}:${row.team_number_id ? "" : row.cre_mobile}`;
+    if (!people.has(key)) people.set(key, { id: row.team_number_id, name: row.cre_name, given: 0, called: 0, notReached: 0, notMarked: 0, booked: 0 });
+    const person = people.get(key);
     person.given += 1;
     person[row.result === "contacted" ? "called" : row.result === "not_contacted" ? "notReached" : "notMarked"] += 1;
     person.booked += row.booked;

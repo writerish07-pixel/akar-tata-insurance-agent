@@ -24,8 +24,18 @@ const attended = (row) => html`${row.advisor || "Not recorded"}<br><span class="
 
 const peopleTable = (rows, label) =>
   rows.length
-    ? html`<div class="scroll"><table><thead><tr><th>${label}</th><th class="num">Cars</th><th class="num">Rated</th><th class="num">Average</th><th class="num">Unhappy</th></tr></thead><tbody>${rows.map((row) => html`<tr><th scope="row">${row.name}</th><td class="num">${row.cars}</td><td class="num">${row.rated}</td><td class="num">${row.average ?? "None yet"}</td><td class="num ${row.unhappy ? "urgent strong" : ""}">${row.unhappy}</td></tr>`)}</tbody></table></div>`
+    ? html`<div class="scroll"><table><thead><tr><th>${label}</th><th class="num">Cars</th><th class="num">Rated</th><th class="num">Average</th><th class="num">Unhappy</th><th class="num">Came back</th></tr></thead><tbody>${rows.map((row) => html`<tr><th scope="row">${row.name}</th><td class="num">${row.cars}</td><td class="num">${row.rated}</td><td class="num">${row.average ?? "None yet"}</td><td class="num ${row.unhappy ? "urgent strong" : ""}">${row.unhappy}</td><td class="num ${row.cameBack ? "urgent strong" : ""}">${row.cameBack}</td></tr>`)}</tbody></table></div>`
     : html`<p class="soft">No cars in this period.</p>`;
+
+function repeatsView(rows) {
+  const counted = rows.filter((row) => !row.clearedBy);
+  return html`<section class="section" id="repeats"><h2>Cars that came back within 30 days</h2>
+    <p class="soft" style="margin-bottom:8px">Each one counts for the people who worked on the earlier visit. If it came for something else, take it out.</p>
+    ${rows.length
+      ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Earlier visit</th><th>Came back</th><th>Worked on it earlier</th><th></th></tr></thead><tbody>${[...counted, ...rows.filter((row) => row.clearedBy)].map((row) => html`<tr><th scope="row"><a href="#chats/${row.customerId}">${row.name}</a><br><span class="small soft" style="font-weight:400">${row.model} ${row.registration}</span></th><td>${date(row.visit, { short: true })}</td><td>${date(row.back, { short: true })}<br><span class="${row.clearedBy ? "soft" : "urgent"}">after ${plural(row.days, "day")}</span></td><td>${attended(row)}</td><td>${row.clearedBy ? html`<span class="soft">Not counted, ${row.clearedBy}</span><br><button type="button" class="link" data-do="repeat" data-id="${row.id}" data-counts="1">Count it</button>` : html`<button type="button" class="sec" data-do="repeat" data-id="${row.id}">Different problem</button>`}</td></tr>`)}</tbody></table></div>`
+      : html`<p class="soft">None in this period.</p>`}
+  </section>`;
+}
 
 function serviceView(service) {
   return html`<section class="section" id="unhappy"><h2>Unhappy customers to call</h2>
@@ -33,7 +43,8 @@ function serviceView(service) {
         ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Rating</th><th>What they said</th><th>Advisor and mechanic</th><th></th></tr></thead><tbody>${service.unhappy.map((row) => html`<tr><th scope="row"><a href="#chats/${row.customerId}">${row.name}</a><br><span class="small soft" style="font-weight:400">${row.model} ${row.registration}<br>Visit ${date(row.visit, { short: true })}</span></th><td class="urgent strong">${row.rating} of 5</td><td>${row.comment || html`<span class="soft">No comment</span>`}</td><td>${attended(row)}</td><td><button type="button" class="sec" data-do="solve" data-id="${row.id}">Mark solved</button></td></tr>`)}</tbody></table></div>`
         : html`<p class="soft">${service.on || service.rated ? "Nobody is waiting. Anyone who gives 3 or less is listed here." : html`Ratings are switched off. <a href="#settings/reminders">Switch them on</a> after WhatsApp approves the message.`}</p>`}
     </section>
-    <section class="section"><h2>Service quality</h2>
+    ${repeatsView(service.repeats)}
+    <section class="section"><div class="row between"><h2>Service quality</h2><a href="#scorecard">Monthly scorecard</a></div>
       <div class="steps">
         <div><h3>Ratings</h3><dl class="facts"><dt>Cars that came</dt><dd>${number(service.cars)}</dd><dt>Asked for a rating</dt><dd>${number(service.asked)}</dd><dt>Gave a rating</dt><dd>${number(service.rated)}</dd><dt>Average</dt><dd>${service.average == null ? "None yet" : `${service.average} of 5`}</dd>${service.notRecorded ? html`<dt>Advisor or mechanic missing</dt><dd>${number(service.notRecorded)}</dd>` : ""}</dl></div>
         <div><h3>Service advisors</h3>${peopleTable(service.advisors, "Advisor")}</div>
@@ -168,6 +179,10 @@ export function mount(root) {
           await refresh();
         },
       }),
+    repeat: (button) => busy(button, async () => {
+      await post(`/api/repeats/${button.dataset.id}`, { counts: Boolean(button.dataset.counts) });
+      await refresh();
+    }),
     "remind-all": () => confirmSendAll({ onDone: () => { shown = null; refresh().catch(() => {}); } }),
     "bulk-delete": () => confirmBulkDelete(root, { onDone: () => { shown = null; refresh().catch(() => {}); } }),
   });

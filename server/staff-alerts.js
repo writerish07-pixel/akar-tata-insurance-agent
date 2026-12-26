@@ -136,7 +136,10 @@ export function deleteTeamNumber(id) {
   const row = db.prepare("SELECT * FROM team_numbers WHERE id = ? AND owner_id = ?").get(Number(id), ownerId);
   if (!row) return { error: "Team number not found", status: 404 };
   db.prepare("UPDATE customers SET assigned_cre = NULL WHERE assigned_cre = ?").run(row.id);
-  db.prepare("UPDATE cre_leads SET closed_at = ? WHERE team_number_id = ? AND closed_at IS NULL").run(nowIso(), row.id);
+  // The database can give this id to the next number that is added. Nothing of this CRE may point at it.
+  db.prepare("UPDATE cre_leads SET closed_at = COALESCE(closed_at, ?), team_number_id = 0 WHERE team_number_id = ?").run(nowIso(), row.id);
+  db.prepare("UPDATE bookings SET assigned_team_number_id = NULL WHERE assigned_team_number_id = ?").run(row.id);
+  db.prepare("UPDATE users SET team_number_id = NULL WHERE team_number_id = ?").run(row.id);
   db.prepare("DELETE FROM team_numbers WHERE id = ?").run(row.id);
   return { ok: true };
 }
@@ -326,6 +329,13 @@ export function getStaffPage(kind, token) {
   return staffPagePayload(kind, bookingByToken(kind, token));
 }
 
+export function markContact(booking, value) {
+  const now = appNow();
+  db.prepare("UPDATE bookings SET contact_status = ?, contacted_at = ? WHERE id = ?").run(value, now.toISOString(), booking.id);
+  if (value === "not_contacted") startCallback(booking, now);
+  else clearCallbackIfDone(booking.id);
+}
+
 export function markStaffContact(token, mark) {
   const booking = bookingByToken("contact", token);
   if (!booking) return { error: "This staff link is not valid", status: 404 };
@@ -336,10 +346,7 @@ export function markStaffContact(token, mark) {
   if (value !== "contacted" && value !== "not_contacted") {
     return { error: "Mark contacted or not_contacted", status: 400 };
   }
-  const now = appNow();
-  db.prepare("UPDATE bookings SET contact_status = ?, contacted_at = ? WHERE id = ?").run(value, now.toISOString(), booking.id);
-  if (value === "not_contacted") startCallback(booking, now);
-  else clearCallbackIfDone(booking.id);
+  markContact(booking, value);
   const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
   return { ok: true, page: staffPagePayload("contact", updated) };
 }

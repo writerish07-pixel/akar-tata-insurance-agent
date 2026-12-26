@@ -69,6 +69,7 @@ export function publicUser(user) {
     userId: user.user_id,
     role: user.role,
     active: Boolean(user.active),
+    cre: user.role === "cre" ? db.prepare("SELECT id, name FROM team_numbers WHERE id = ?").get(user.team_number_id ?? 0) || null : null,
     createdAt: user.created_at,
   };
 }

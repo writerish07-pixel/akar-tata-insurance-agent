@@ -27,7 +27,7 @@ function reason(row, queue) {
       return { why: row.booking.callbackDue ? "Call back now" : "Call back every 15 minutes", sub: [callState(row.booking), row.booking.assignedName].filter(Boolean).join(", "), act: "call", label: "Call", tone: "urgent" };
     }
     const last = row.unmarkedVisit && !row.callbackDue ? `Booked ${slot(row.unmarkedVisit)}` : row.lastCall ? `${row.lastCall.label}, ${stampDate(row.lastCall.at, { short: true })}` : row.lastDueSentAt ? `Last reminder ${stampDate(row.lastDueSentAt, { short: true })}` : "No reminder sent yet";
-    const why = row.callbackDue ? "Asked for a call today" : row.noShow ? `Did not come ${nearDate(row.noShow.date)}` : row.unmarkedVisit ? "Did they come?" : due(row);
+    const why = row.callbackDue ? `Asked for a call today${row.lastCall?.callbackTime ? ` at ${time(row.lastCall.callbackTime)}` : ""}` : row.noShow ? `Did not come ${nearDate(row.noShow.date)}` : row.unmarkedVisit ? "Did they come?" : due(row);
     return { why: row.callbackDue && row.lastCall?.result === "no_answer" ? "Try calling again" : why, sub: last, act: "call", label: "Call", tone: "urgent" };
   }
   if (show === "failed") return { why: `${row.sendProblem.templateName ? templateLabel(row.sendProblem.templateName) : "Reply"} not delivered`, sub: row.sendProblem.error, act: "problem", label: "See problem", tone: "urgent" };

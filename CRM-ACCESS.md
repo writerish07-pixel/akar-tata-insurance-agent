@@ -53,3 +53,13 @@ The server refuses the admin-only requests with **403** for staff. It is not onl
 
 - After 8 wrong passwords, sign-in for that user id from that address pauses for 15 minutes.
 - A new password or turning an account off ends that person's open sessions. A changed role applies at once.
+
+## CRE logins
+
+An admin adds these in **Users** with the role **CRE** and the CRE's saved team number. A CRE sees only customers given to them:
+
+- **My day:** who to call, in order, and who arrives today
+- **My customers**, **My bookings** and **My numbers**
+- Save a call, book, move, cancel or confirm, mark arrivals, write a note, send the booking link
+
+A CRE login cannot open the customer list, chats, reminders, dashboard, users or settings, and cannot edit or delete a customer.

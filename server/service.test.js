@@ -142,7 +142,7 @@ test("a customer given to a CRE without a login is sent to that CRE on WhatsApp,
   assert.equal((await app.call("POST", `/api/book/${booking}`, { date: slots.days[1], time: "11:00", transport: "drive" }, "")).status, 200);
   assert.equal(app.sql("SELECT assigned_name AS name FROM bookings WHERE customer_id = ?", one)[0].name, "Ravi");
   const { creGiven } = (await app.call("GET", "/api/reports?days=7")).data;
-  assert.deepEqual(creGiven.find((row) => row.name === "Asha"), { name: "Asha", given: 1, called: 1, notReached: 0, notMarked: 0, booked: 0 });
+  assert.deepEqual(creGiven.find((row) => row.name === "Asha"), { id: asha, name: "Asha", given: 1, called: 1, notReached: 0, notMarked: 0, booked: 0 });
   assert.equal(creGiven.find((row) => row.name === "Ravi").booked, 1);
 
   // Given back to a person with a login, then to nobody.
@@ -267,7 +267,7 @@ test("ratings are asked for once after the visit, and an unhappy customer shows 
   const { service, reminders } = (await app.call("GET", "/api/reports?days=7")).data;
   assert.equal(reminders.sent, 0, "a rating request is not a service reminder");
   assert.deepEqual([service.asked, service.rated, service.average], [2, 2, 3.5]);
-  assert.deepEqual(service.mechanics, [{ id: mechanic, name: "Irfan", cars: 3, rated: 2, average: 3.5, unhappy: 1 }]);
+  assert.deepEqual(service.mechanics, [{ id: mechanic, name: "Irfan", cars: 3, cameBack: 0, rated: 2, average: 3.5, unhappy: 1 }]);
   assert.deepEqual(service.unhappy.map((row) => [row.name, row.rating, row.comment, row.advisor, row.mechanic]), [["One Test", 2, "AC still not cooling", "Sanjay", "Irfan"]]);
   assert.equal((await app.call("POST", `/api/feedback/${service.unhappy[0].id}/solve`)).status, 200);
   assert.equal((await app.call("POST", `/api/feedback/${service.unhappy[0].id}/solve`)).status, 404);
@@ -300,4 +300,116 @@ test("rating requests stay inside the reminder hours", async (t) => {
   assert.equal(asked(), 0, "not at 10:30 at night");
   await app.call("POST", "/api/dev/run-followups", { now: noon });
   assert.equal(asked(), 1);
+});
+
+test("a CRE login sees and changes only the customers given to it", async (t) => {
+  const app = await desk(t);
+  const [mine, booked, other, nobody] = await app.customers("Mine", "Booked", "Other", "Nobody");
+  const asha = await app.cre("Asha", "9000000101");
+  const ravi = await app.cre("Ravi", "9000000102");
+  const add = (body) => app.call("POST", "/api/users", { password: "local-test-pass", role: "cre", ...body });
+  assert.equal((await add({ userId: "asha" })).status, 400, "a CRE login needs its CRE");
+  const created = (await add({ userId: "asha", teamNumberId: asha })).data.user;
+  assert.equal(created.cre.name, "Asha");
+  assert.equal((await add({ userId: "asha2", teamNumberId: asha })).status, 409);
+  const token = (await app.call("POST", "/api/login", { userId: "asha", password: "local-test-pass" })).data.token;
+  const as = (method, path, body) => app.call(method, path, body, token);
+
+  await app.call("POST", `/api/threads/${mine}/assign`, { creId: asha });
+  await app.call("POST", `/api/threads/${other}/assign`, { creId: ravi });
+  const booking = await app.book(booked, today);
+  app.sql("UPDATE bookings SET status = 'booked', assigned_team_number_id = ?, assigned_name = 'Asha' WHERE id = ?", asha, booking);
+
+  const day = (await as("GET", "/api/my/day")).data;
+  assert.deepEqual(day.calls.map((row) => [row.id, row.task.kind]), [[mine, "lead"], [booked, "confirm"]]);
+  assert.deepEqual(day.counts, { all: 2, callback: 0, unhappy: 0, arriving: 1 });
+  assert.deepEqual((await as("GET", "/api/my/customers")).data.rows.map((row) => row.id).sort(), [mine, booked].sort());
+  assert.equal((await as("GET", "/api/my/customers?q=Other")).data.total, 0);
+
+  // Everyone else's customers look as if they do not exist.
+  for (const id of [other, nobody, 9999]) {
+    assert.equal((await as("GET", `/api/my/customers/${id}`)).status, 404);
+    for (const action of ["call", "book", "cancel-booking", "confirm-booking", "arrival", "remind"]) assert.equal((await as("POST", `/api/customers/${id}/${action}`, { result: "talked", arrival: "arrived" })).status, 404, action);
+    assert.equal((await as("PATCH", `/api/customers/${id}`, { note: "x" })).status, 404);
+  }
+  // Every other part of the desk is closed, also for their own customers.
+  for (const [method, path] of [
+    ["GET", "/api/customers"], ["GET", `/api/customers/${mine}`], ["DELETE", `/api/customers/${mine}`], ["POST", "/api/customers"], ["POST", "/api/customers/bulk-delete"], ["GET", "/api/today"], ["GET", "/api/chats"],
+    ["GET", "/api/bookings"], ["GET", "/api/crm"], ["GET", "/api/threads"], ["GET", `/api/threads/${mine}`], ["POST", `/api/threads/${mine}/reply`], ["POST", `/api/threads/${mine}/assign`], ["GET", "/api/campaigns"], ["POST", "/api/campaigns"],
+    ["GET", "/api/reminders/all"], ["POST", "/api/reminders/all"], ["GET", "/api/reports"], ["GET", "/api/cre-stats"], ["GET", "/api/scorecard"], ["GET", "/api/users"], ["GET", "/api/team-numbers"], ["PATCH", "/api/settings"], ["POST", "/api/import/csv"],
+    ["POST", "/api/workshop-staff"], ["POST", "/api/insights/sync"], ["GET", `/api/customers/${mine}/preview`], ["POST", "/api/dev/inbound"], ["GET", "/api/my/anything"],
+  ]) assert.equal((await as(method, path, method === "GET" ? undefined : {})).status, 403, `${method} ${path}`);
+
+  // Only the note can be changed.
+  await as("PATCH", `/api/customers/${mine}`, { note: "Rings after six", name: "Changed", mobile: "9111111111", optedOut: true });
+  const saved = app.sql("SELECT name, mobile, note, note_by, opted_out FROM customers WHERE id = ?", mine)[0];
+  assert.deepEqual({ ...saved }, { name: "Mine Test", mobile: "9829000001", note: "Rings after six", note_by: "asha", opted_out: 0 });
+
+  // Calls count in the figures the admin already sees.
+  assert.equal((await as("POST", `/api/customers/${mine}/call`, { result: "callback", callbackOn: today })).status, 400, "today needs a time");
+  await as("POST", `/api/customers/${mine}/call`, { result: "callback", callbackOn: addDaysIso(today, 2), callbackTime: "11:30" });
+  assert.equal(app.sql("SELECT result FROM cre_leads WHERE customer_id = ?", mine)[0].result, "contacted");
+  assert.deepEqual((await as("GET", "/api/my/day")).data.calls.map((row) => row.id), [booked]);
+  app.sql("UPDATE customers SET snooze_until = ? WHERE id = ?", today, mine);
+  app.sql("UPDATE call_logs SET callback_on = ?, callback_time = '00:01' WHERE customer_id = ?", today, mine);
+  assert.deepEqual((await as("GET", "/api/my/day")).data.calls[0].task, { kind: "callback", rank: 0, clock: "00:01", again: false });
+
+  assert.equal((await as("POST", `/api/customers/${booked}/confirm-booking`)).status, 200);
+  assert.deepEqual({ ...app.sql("SELECT status, contact_status FROM bookings WHERE id = ?", booking)[0] }, { status: "confirmed", contact_status: "contacted" });
+  const made = await as("POST", `/api/customers/${mine}/book`, { date: addDaysIso(today, new Date(`${addDaysIso(today, 1)}T00:00:00Z`).getUTCDay() === 0 ? 2 : 1), time: "11:00", viaCall: true });
+  assert.equal(made.status, 200);
+  assert.deepEqual({ ...app.sql("SELECT assigned_name, contact_status FROM bookings WHERE customer_id = ?", mine)[0] }, { assigned_name: "Asha", contact_status: "contacted" });
+  const figures = (await as("GET", "/api/my/numbers?days=7")).data;
+  assert.deepEqual([figures.bookings.assigned, figures.bookings.connected, figures.bookings.confirmed, figures.leads.booked], [2, 2, 2, 1]);
+  const report = (await app.call("GET", "/api/reports?days=7")).data.cre.find((row) => row.name === "Asha");
+  assert.deepEqual([report.assigned, report.connected], [2, 2], "the admin sees the same");
+
+  // Taken away, the customer is gone from their list at once.
+  await app.call("POST", `/api/threads/${booked}/assign`, { creId: ravi });
+  assert.equal((await as("GET", `/api/my/customers/${booked}`)).status, 404);
+  // A CRE who leaves: the login stops, and the next CRE does not get their customers.
+  await app.call("DELETE", `/api/team-numbers/${ravi}`);
+  await app.call("DELETE", `/api/team-numbers/${asha}`);
+  assert.equal((await as("GET", "/api/my/day")).status, 403);
+  const next = await app.cre("Neha", "9000000103");
+  await app.call("PATCH", `/api/users/${created.id}`, { role: "cre", teamNumberId: next });
+  assert.equal((await as("GET", "/api/my/customers")).data.total, 0);
+});
+
+test("a car back within 30 days counts for those who worked on it before, and the month's scorecard shows it", async (t) => {
+  const app = await desk(t);
+  const [one, two, three] = await app.customers("One", "Two", "Three");
+  const sanjay = await app.person("advisor", "Sanjay");
+  const farida = await app.person("advisor", "Farida");
+  const irfan = await app.person("mechanic", "Irfan");
+  app.visit(one, 12, { advisor: sanjay, mechanic: irfan });
+  const back = app.visit(one, 0, { advisor: farida, mechanic: irfan });
+  app.visit(two, 31, { advisor: sanjay, mechanic: irfan });
+  app.visit(two, 0, { advisor: farida, mechanic: irfan });
+  app.visit(three, 5, { advisor: sanjay, mechanic: irfan });
+  await app.book(three, addDaysIso(today, 1));
+
+  const service = async () => (await app.call("GET", "/api/reports?days=7")).data.service;
+  const first = await service();
+  assert.deepEqual(first.repeats.map((row) => [row.name, row.days, row.advisor, row.mechanic]), [["One Test", 12, "Sanjay", "Irfan"]], "31 days is too long ago");
+  assert.deepEqual(first.advisors.map((row) => [row.name, row.cars, row.cameBack]), [["Farida", 2, 0], ["Sanjay", 1, 1]]);
+  assert.deepEqual((await app.call("GET", `/api/customers/${three}`)).data.recent, { date: addDaysIso(today, -5), days: 6, advisor: "Sanjay", mechanic: "Irfan" }, "staff are told before the car comes");
+
+  const month = async (query = "") => (await app.call("GET", `/api/scorecard${query}`)).data;
+  const card = await month();
+  assert.equal(card.month, today.slice(0, 7));
+  assert.equal(card.now.cameBack, 1);
+  assert.equal(card.now.advisors.find((row) => row.name === "Sanjay").cameBack, 1);
+  assert.equal((await month("?month=2999-01")).month, card.month);
+  assert.equal((await month(`?month=${card.before.month}`)).running, false);
+
+  assert.equal((await app.call("POST", `/api/repeats/${back}`, {})).status, 200);
+  assert.equal((await service()).advisors.find((row) => row.name === "Sanjay").cameBack, 0);
+  assert.equal((await month()).now.cameBack, 0);
+  await app.call("POST", `/api/repeats/${back}`, { counts: true });
+  assert.equal((await service()).advisors.find((row) => row.name === "Sanjay").cameBack, 1);
+  await app.call("POST", "/api/users", { userId: "sunil", password: "local-test-pass" });
+  const staff = (await app.call("POST", "/api/login", { userId: "sunil", password: "local-test-pass" })).data.token;
+  assert.equal((await app.call("GET", "/api/scorecard", null, staff)).status, 403);
+  assert.equal((await app.call("POST", `/api/repeats/${back}`, {}, staff)).status, 403);
 });
