@@ -1,9 +1,10 @@
-import { mkdirSync } from "node:fs";
-import { dirname, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
+import { databaseStartupMessage, prepareDatabaseFile, resolveDatabasePath } from "./database-path.js";
 
-const dbPath = resolve(process.env.DATABASE_PATH || "data/service-desk.sqlite");
-mkdirSync(dirname(dbPath), { recursive: true });
+export const dbPath = prepareDatabaseFile(resolveDatabasePath());
+const startup = databaseStartupMessage(dbPath);
+console.log(`Desk database: ${startup.path}`);
+if (startup.warning) console.warn(startup.warning);
 
 export const db = new DatabaseSync(dbPath);
 
