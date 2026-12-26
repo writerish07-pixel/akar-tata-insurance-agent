@@ -31,7 +31,7 @@ Admin then sets the next service dates and clicks **Save and fetch customers**. 
 
 When Railway cannot open Insights, use the office PC connector. The admin creates an upload key in **Settings → Office PC**, then the office PC uploads the Next Service Type Report. See [`connector/README.md`](connector/README.md). Tata login stays on that PC.
 
-Data is kept in a SQLite database, by default `data/service-desk.sqlite`. On a new local install the server loads the sample customers so there is something to try. It never does this on a hosted or live server (Railway, `NODE_ENV=production`, or WhatsApp connected), and sample customers never get a live message.
+Data is kept in a SQLite database, by default `data/service-desk.sqlite`. On Railway that relative path sits on the container disk, which is replaced on every deploy. Attach a volume to the service. When `RAILWAY_VOLUME_MOUNT_PATH` is set, the desk stores the database on that volume, including when `DATABASE_PATH` is still the relative default, so staff numbers, user accounts, customers, and other saved desk data survive an update. On a new local install the server loads the sample customers so there is something to try. It never does this on a hosted or live server (Railway, `NODE_ENV=production`, or WhatsApp connected), and sample customers never get a live message.
 
 ### Screens
 
