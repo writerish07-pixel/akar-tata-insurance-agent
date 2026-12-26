@@ -39,7 +39,7 @@ export async function markArrival(id, arrival) {
 }
 
 export async function bookDialog(id, name, { viaCall = false, moving = false, day = "", clock = "", onDone } = {}) {
-  const slots = await api("/api/slots");
+  const slots = await api(`/api/slots?customer=${id}`);
   if (!slots.days.length) {
     toast("No booking days are open. An admin can change them in Settings.", true);
     return;
@@ -54,7 +54,7 @@ export async function bookDialog(id, name, { viaCall = false, moving = false, da
           return html`<label><small>${weekday}</small>${rest.slice(0, 2).join(" ")}<input type="radio" name="date" value="${iso}" required ${iso === first ? html`checked` : ""}></label>`;
         })}
       </fieldset>
-      <label class="field">Time <input name="time" type="time" min="${slots.from}" max="${slots.until}" step="60" value="${start}" required><small>Any time from 9:30 am to 5:00 pm. When ${slots.capacity} cars already have that same time, it is full.</small></label>
+      <label class="field">Time <input name="time" type="time" min="${slots.from}" max="${slots.until}" step="60" value="${start}" required><small>Any time from 9:30 am to 5:00 pm. Up to ${slots.capacity} cars each hour${slots.dayCapacity ? ` and ${slots.dayCapacity} in one day` : ""}.</small></label>
       ${slots.pickupOffered ? html`<label class="check"><input type="checkbox" name="transport" value="pickup"> Collect the car from home</label>` : ""}
       <p class="help">The booking is confirmed at once and the customer gets the confirmation WhatsApp.</p>`,
     {

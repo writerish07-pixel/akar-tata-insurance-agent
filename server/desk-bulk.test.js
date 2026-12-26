@@ -61,7 +61,7 @@ async function desk(t) {
 const row = (chassis, mobile, days, name = chassis) =>
   `${chassis},RJ14${chassis},${name},${mobile},Nexon,2026-01-01,${addDaysIso(today, days)}`;
 
-test("CRM and admin can bulk delete selected customers with the existing cascade", async (t) => {
+test("only an admin can bulk delete selected customers with the existing cascade", async (t) => {
   const app = await desk(t);
   await app.call("POST", "/api/import/csv", null, {
     token: app.admin,
@@ -79,8 +79,10 @@ test("CRM and admin can bulk delete selected customers with the existing cascade
   assert.ok(slots);
 
   const staffDelete = await app.call("POST", "/api/customers/bulk-delete", { ids: [byChassis.BULK1.id, byChassis.BULK2.id] }, { token: app.staff });
-  assert.equal(staffDelete.status, 200);
-  assert.equal(staffDelete.data.deleted, 2);
+  assert.equal(staffDelete.status, 403);
+  assert.equal((await app.call("GET", `/api/customers/${byChassis.BULK1.id}`, null, { token: app.admin })).status, 200);
+  const firstDelete = await app.call("POST", "/api/customers/bulk-delete", { ids: [byChassis.BULK1.id, byChassis.BULK2.id] }, { token: app.admin });
+  assert.equal(firstDelete.data.deleted, 2);
   assert.equal((await app.call("GET", `/api/customers/${byChassis.BULK1.id}`, null, { token: app.admin })).status, 404);
   assert.equal((await app.call("GET", `/api/customers/${byChassis.BULK2.id}`, null, { token: app.admin })).status, 404);
   assert.equal((await app.call("GET", `/api/book/${link}`, null, { token: "" })).status, 404);

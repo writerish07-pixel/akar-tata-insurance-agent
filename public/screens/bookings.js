@@ -74,7 +74,7 @@ export function mount(root, { user }) {
     width();
     const all = week.days.flatMap((day) => day.bookings);
     put($(".chips", root), Object.entries(FILTERS).map(([key, [label, test]]) => html`<button type="button" class="chip" data-do="filter" data-filter="${key}" aria-pressed="${String(state.filter === key)}">${label} ${all.filter(test).length}</button>`));
-    $("#week-range", root).textContent = `${date(week.from)} to ${date(week.to)}. ${plural(week.capacity, "car")} at each time.`;
+    $("#week-range", root).textContent = `${date(week.from)} to ${date(week.to)}. Up to ${plural(week.capacity, "car")} each hour${week.dayCapacity ? `, ${week.dayCapacity} in one day` : ""}.`;
     const show = FILTERS[state.filter][1];
     // A booking keeps its place on the board even if that time was later removed in Settings.
     const times = [...new Set([...week.times, ...all.map((row) => row.time)])].sort();
@@ -89,7 +89,7 @@ export function mount(root, { user }) {
             const rows = day.bookings.filter((row) => row.time === clock);
             const left = day.left[clock];
             const past = passed({ date: day.date, time: clock });
-            const note = day.closed || past || left == null ? "" : left ? `${left} free` : "Full";
+            const note = day.closed || past || left == null ? "" : left ? `${left} free this hour` : "Full";
             return html`<div class="cell"><p><strong>${time(clock)}</strong><span>${note}</span></p>
               ${rows.filter(show).map((row) => carView(row, week.today, panel.id))}
               ${note && left && state.filter === "all" ? html`<button type="button" class="link small" style="align-self:start" data-do="add" data-day="${day.date}" data-clock="${clock}" aria-label="Book ${date(day.date)} at ${time(clock)}">Book</button>` : ""}</div>`;

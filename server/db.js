@@ -3,6 +3,7 @@ import { databaseStartupMessage, prepareDatabaseFile, resolveDatabasePath } from
 
 export const dbPath = prepareDatabaseFile(resolveDatabasePath());
 const startup = databaseStartupMessage(dbPath);
+export const storageStatus = () => ({ warning: startup.warning, onVolume: startup.onVolume });
 console.log(`Desk database: ${startup.path}`);
 if (startup.warning) console.warn(startup.warning);
 
@@ -294,6 +295,7 @@ const defaults = {
   publicBaseUrl: process.env.PUBLIC_BASE_URL || "http://127.0.0.1:3000",
   slotTimes: "09:30,11:00,15:30",
   slotCapacity: "3",
+  dayCapacity: "",
   weeklyOff: "0",
   closedDates: "",
   reminderFromHour: "9",
@@ -391,4 +393,20 @@ export function assignOrphanRows(ownerId) {
 
 export function nowIso() {
   return new Date().toISOString();
+}
+
+// A STOP must outlive the customer record: deleting someone and uploading the list again must not restart messages.
+db.exec("CREATE TABLE IF NOT EXISTS stopped_mobiles (owner_id INTEGER NOT NULL, mobile TEXT NOT NULL, PRIMARY KEY (owner_id, mobile))");
+const lastTen = (mobile) => String(mobile || "").replace(/\D/g, "").slice(-10);
+
+export function rememberStop(ownerId, mobile) {
+  if (lastTen(mobile)) db.prepare("INSERT OR IGNORE INTO stopped_mobiles (owner_id, mobile) VALUES (?, ?)").run(ownerId, lastTen(mobile));
+}
+
+export function forgetStop(ownerId, mobile) {
+  db.prepare("DELETE FROM stopped_mobiles WHERE owner_id = ? AND mobile = ?").run(ownerId, lastTen(mobile));
+}
+
+export function mobileStopped(ownerId, mobile) {
+  return Boolean(db.prepare("SELECT 1 FROM stopped_mobiles WHERE owner_id = ? AND mobile = ?").get(ownerId, lastTen(mobile)));
 }

@@ -3,16 +3,16 @@ import { $, actions, api, busy, dialog, html, post, put } from "./ui.js";
 const token = location.pathname.split("/").filter(Boolean).pop();
 const TEXT = {
   en: {
-    other: "हिन्दी", title: "Book your service", change: "Change your booking", hello: "Hello", day: "Which day?", time: "What time?", full: "Full",
-    left: (n) => (n === 1 ? "1 place left" : `${n} places left`), hours: "Any time from 9:30 am to 5:00 pm", outside: "Choose a time from 9:30 am to 5:00 pm", car: "How will the car come?", drive: "I will bring it", pickup: "Collect it from home",
+    other: "हिन्दी", title: "Book your service", change: "Change your booking", hello: "Hello", day: "Which day?", time: "What time?", full: "This hour is full. Choose another time.",
+    left: (n) => (n === 1 ? "1 place left in this hour" : `${n} places left in this hour`), hours: "Any time from 9:30 am to 5:00 pm", outside: "Choose a time from 9:30 am to 5:00 pm", car: "How will the car come?", drive: "I will bring it", pickup: "Collect it from home",
     book: "Book service", save: "Change booking", keep: "Keep the old time", booked: "Your service is booked", confirmed: "Your service is confirmed",
     call: "The workshop may call you to confirm.", soon: "We will see you at the workshop.", move: "Change the time", cancel: "Cancel booking", sure: "Cancel your booking?",
     sureText: "Your place will be given to someone else. You can book again with the same link.", yes: "Yes, cancel", cancelled: "Your booking is cancelled. You can choose a new time below.",
     phone: "Call the workshop", map: "Open the map", none: "No times are open right now. Please call the workshop.", collected: "We will collect the car from your home.", back: "Go back", here: "Your car has arrived at the workshop.",
   },
   hi: {
-    other: "English", title: "सर्विस बुक करें", change: "समय बदलें", hello: "नमस्ते", day: "किस दिन?", time: "किस समय?", full: "भर गया",
-    left: (n) => `${n} जगह बाकी`, hours: "सुबह 9:30 से शाम 5:00 तक कोई भी समय", outside: "सुबह 9:30 से शाम 5:00 तक का समय चुनें", car: "गाड़ी कैसे आएगी?", drive: "मैं खुद लाऊँगा/लाऊँगी", pickup: "घर से ले जाएँ",
+    other: "English", title: "सर्विस बुक करें", change: "समय बदलें", hello: "नमस्ते", day: "किस दिन?", time: "किस समय?", full: "यह घंटा भर गया है। दूसरा समय चुनें।",
+    left: (n) => `इस घंटे में ${n} जगह बाकी`, hours: "सुबह 9:30 से शाम 5:00 तक कोई भी समय", outside: "सुबह 9:30 से शाम 5:00 तक का समय चुनें", car: "गाड़ी कैसे आएगी?", drive: "मैं खुद लाऊँगा/लाऊँगी", pickup: "घर से ले जाएँ",
     book: "सर्विस बुक करें", save: "समय बदलें", keep: "पुराना समय रखें", booked: "आपकी सर्विस बुक हो गई है", confirmed: "आपकी सर्विस पक्की हो गई है",
     call: "पक्का करने के लिए वर्कशॉप आपको कॉल कर सकती है।", soon: "वर्कशॉप पर मिलते हैं।", move: "समय बदलें", cancel: "बुकिंग रद्द करें", sure: "बुकिंग रद्द करें?",
     sureText: "आपकी जगह किसी और को मिल जाएगी। आप इसी लिंक से फिर बुक कर सकते हैं।", yes: "हाँ, रद्द करें", cancelled: "आपकी बुकिंग रद्द हो गई है। नीचे नया समय चुन सकते हैं।",
@@ -52,8 +52,7 @@ function inHours(slots, time) {
 }
 
 function placesLeft(slots, day, time) {
-  const key = `${day} ${chosenTime(time)}`;
-  return slots.left[key] == null ? slots.capacity : slots.left[key];
+  return slots.left[`${day} ${chosenTime(time).slice(0, 2)}`] || 0;
 }
 
 function timeChoice(t, slots) {

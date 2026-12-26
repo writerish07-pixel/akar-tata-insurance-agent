@@ -41,6 +41,17 @@ export function bindBulkPicks(root) {
   });
 }
 
+// The page redraws itself every few seconds. Call before the redraw, then call the result after it.
+export function keepPicks(root) {
+  const ids = new Set(selectedIds(root));
+  return () => {
+    root.querySelectorAll("input[data-pick]").forEach((box) => {
+      box.checked = ids.has(Number(box.value));
+    });
+    syncBulkBar(root);
+  };
+}
+
 export function confirmBulkDelete(root, { onDone } = {}) {
   const ids = selectedIds(root);
   if (!ids.length) return;

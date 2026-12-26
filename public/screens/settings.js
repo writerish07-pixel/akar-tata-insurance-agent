@@ -21,7 +21,8 @@ const views = {
     const off = settings.weeklyOff.split(/[\s,]+/).filter(Boolean);
     return html`<form class="form" data-save><div class="fields">
       <p class="full">Customers choose any time from 9:30 am to 5:00 pm. Staff do not list fixed booking times.</p>
-      <label class="field">Cars at each time <input name="slotCapacity" type="number" min="1" max="200" required value="${settings.slotCapacity}"><small>When this many cars are booked for the same chosen time, that time shows as full</small></label>
+      <label class="field">Cars each hour <input name="slotCapacity" type="number" min="1" max="200" required value="${settings.slotCapacity}"><small>When this many cars are booked between, say, 10:00 and 10:59, that hour is full</small></label>
+      <label class="field">Cars in one day <input name="dayCapacity" type="number" min="1" max="2000" value="${settings.dayCapacity}" placeholder="No limit"><small>Optional. When this many cars are booked, that day is not offered</small></label>
       <fieldset class="full" style="border:0;padding:0;margin:0"><legend class="strong">Closed every week on</legend><div class="row">${WEEK.map((day, i) => html`<label class="check"><input type="checkbox" name="off" value="${i}" ${off.includes(String(i)) ? html`checked` : ""}> ${day}</label>`)}</div></fieldset>
       <label class="field full">Holidays <input name="closedDates" value="${settings.closedDates}" placeholder="2027-01-26, 2027-03-22"><small>Year-month-day, with commas between</small></label>
       <label class="check full"><input type="checkbox" name="pickup" ${settings.pickupOffered === "1" ? html`checked` : ""}> Offer to collect the car from home</label>
@@ -54,7 +55,8 @@ const views = {
         <div class="row"><button type="submit" class="sec">Save</button><button type="button" class="pri" data-do="sync">Save and fetch customers</button></div><p data-sync role="status"></p></form></div>`;
   },
 
-  uploads: ({ sampleCustomers, connections }) => html`<div class="form">
+  uploads: ({ sampleCustomers, connections, storage }) => html`<div class="form">
+      ${storage.warning ? html`<section><h2>Where the data is kept</h2><p class="memo"><strong class="urgent">The next app update will erase everything.</strong> The server has no permanent disk. In Railway, add a volume to this service with the mount path <code>/data</code>, then upload the customer list again.</p></section>` : storage.onVolume ? html`<section><h2>Where the data is kept</h2><p>On the permanent disk. App updates do not erase it.</p></section>` : ""}
       <section><h2>Customer list</h2><p class="soft">Excel or CSV from the Next Service Type Report. The same chassis is updated. A new row whose mobile already belongs to another customer is rejected, and that existing customer is not overwritten.</p><div class="row" style="margin-top:12px"><button type="button" class="pri" data-do="upload">Choose file</button><input type="file" hidden accept=".csv,text/csv,.xlsx"><a class="sec" href="/api/import/sample.xlsx" download>Download sample Excel</a><button type="button" class="sec" data-do="add">Add one customer</button></div></section>
       <section><h2>Sample customers</h2><p class="soft">${sampleCustomers ? `${plural(sampleCustomers, "made-up customer")} in the list. They never get a real WhatsApp.` : "Made-up customers for trying the app out."}</p><div class="row" style="margin-top:12px">${sampleCustomers ? html`<button type="button" class="sec warn" data-do="unsample">Remove sample customers</button>` : connections.whatsapp.live ? html`<p>Not available while WhatsApp is connected.</p>` : html`<button type="button" class="sec" data-do="sample">Load sample customers</button>`}</div></section></div>`,
 

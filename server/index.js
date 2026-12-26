@@ -19,7 +19,7 @@ import {
   signJwt,
 } from "./auth.js";
 import { addDaysIso, cleanMobile, diffDays, parseDate, toIso, todayIso, vehiclesFromCsv } from "./csv.js";
-import { assignOrphanRows, db, getSetting, getUserSettings, nowIso, setSetting, setUserSetting, transaction } from "./db.js";
+import { assignOrphanRows, db, forgetStop, getSetting, getUserSettings, mobileStopped, nowIso, setSetting, setUserSetting, storageStatus, transaction } from "./db.js";
 import { bookingClosedByCustomer, createDesk, isStopText, isStartText } from "./desk.js";
 import { looksLikeXlsx, sampleXlsxBuffer, vehiclesFromXlsx } from "./excel.js";
 import {
@@ -186,29 +186,35 @@ function upsertVehicles(ownerId, vehicles, source) {
   `);
   const stamp = nowIso();
   const duplicates = [];
-  const seen = new Map();
+  // Read the saved mobiles once. Looking them up again for every row froze the app on a large upload.
+  const holders = new Map();
+  const hold = (key, id, chassis) => {
+    if (!key) return;
+    if (!holders.has(key)) holders.set(key, new Map());
+    holders.get(key).set(id, chassis);
+  };
+  for (const row of db.prepare("SELECT id, chassis, mobile FROM customers WHERE owner_id = ? AND mobile != '' ORDER BY id").all(ownerId)) {
+    hold(mobileKey(row.mobile), row.id, row.chassis);
+  }
+  const takenBy = (key, id) => [...(holders.get(key) || [])].find(([holder]) => holder !== id)?.[1];
   let imported = 0;
   transaction(() => {
     for (const vehicle of vehicles) {
       const old = find.get(ownerId, vehicle.chassis);
       const name = vehicle.name || vehicle.customer || "";
-      const incoming = vehicle.mobile ? mobileKey(vehicle.mobile) || cleanMobile(vehicle.mobile) || String(vehicle.mobile) : "";
+      let incoming = vehicle.mobile ? mobileKey(vehicle.mobile) || cleanMobile(vehicle.mobile) || String(vehicle.mobile) : "";
       const key = mobileKey(incoming);
       if (key) {
-        const taken = customerWithMobile(ownerId, key, old ? old.id : 0);
-        const earlier = seen.get(key);
-        if (taken || (earlier && earlier !== vehicle.chassis)) {
-          duplicates.push({
-            mobile: key,
-            chassis: vehicle.chassis,
-            name: name || "",
-            existingChassis: (taken && taken.chassis) || earlier || "",
-          });
-          continue;
+        const existingChassis = takenBy(key, old ? old.id : 0);
+        if (existingChassis != null && (!old || mobileKey(old.mobile) !== key)) {
+          duplicates.push({ mobile: key, chassis: vehicle.chassis, name: name || "", existingChassis });
+          if (!old) continue;
+          // A car already here keeps its saved mobile, but still gets its new service dates.
+          incoming = "";
         }
       }
       if (!old) {
-        insert.run(
+        const added = insert.run(
           ownerId,
           vehicle.chassis,
           vehicle.registration || "",
@@ -223,7 +229,9 @@ function upsertVehicles(ownerId, vehicles, source) {
           stamp
         );
         imported += 1;
-        if (key) seen.set(key, vehicle.chassis);
+        const id = Number(added.lastInsertRowid);
+        hold(key, id, vehicle.chassis);
+        if (key && mobileStopped(ownerId, key)) db.prepare("UPDATE customers SET opted_out = 1 WHERE id = ?").run(id);
         continue;
       }
       // A report without a column, or with a blank cell, must not wipe what is already saved.
@@ -245,7 +253,8 @@ function upsertVehicles(ownerId, vehicles, source) {
         old.id
       );
       imported += 1;
-      if (mobileKey(mobile)) seen.set(mobileKey(mobile), vehicle.chassis);
+      if (mobileKey(mobile) !== mobileKey(old.mobile)) holders.get(mobileKey(old.mobile))?.delete(old.id);
+      hold(mobileKey(mobile), old.id, vehicle.chassis);
     }
   });
   return { imported, duplicates, rejectedMobiles: [...new Set(duplicates.map((row) => row.mobile))] };
@@ -1195,6 +1204,7 @@ function adminOverview(ownerId) {
     settings: getUserSettings(ownerId),
     sampleCustomers: sampleCount(ownerId),
     webhookProtected: webhookProtected(),
+    storage: storageStatus(),
     connections: { insights: insightsStatus(), whatsapp: whatsappStatus() },
   };
 }
@@ -1464,7 +1474,7 @@ async function handleApi(req, res, url) {
         mapsUrl: settings.mapsUrl || "",
         pickupOffered: settings.pickupOffered === "1",
         language: customer.language || "",
-        slots: openSlots(customer.owner_id),
+        slots: openSlots(customer.owner_id, { exceptCustomer: customer.id }),
         booking: existing
           ? {
               date: existing.slot_date,
@@ -1522,9 +1532,9 @@ async function handleApi(req, res, url) {
         send(res, 409, { error: `Already booked for ${date} at ${time}` });
         return;
       }
-      const problem = slotProblem(customer.owner_id, date, time);
+      const problem = slotProblem(customer.owner_id, date, time, { exceptCustomer: customer.id });
       if (problem) {
-        send(res, problem.status, { error: problem.error, slots: openSlots(customer.owner_id) });
+        send(res, problem.status, { error: problem.error, slots: openSlots(customer.owner_id, { exceptCustomer: customer.id }) });
         return;
       }
       const transport = settings.pickupOffered === "1" && body.transport === "pickup" ? "pickup" : "drive";
@@ -2348,10 +2358,10 @@ const REQUIRED_SETTINGS = [
   "reminderFromHour",
   "reminderUntilHour",
 ];
-const OPTIONAL_SETTINGS = ["weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl"];
+const OPTIONAL_SETTINGS = ["dayCapacity", "weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl"];
 
 function settingsProblem(body) {
-  for (const key of ["closedDates", "weeklyOff", "slotCapacity"]) {
+  for (const key of ["closedDates", "weeklyOff", "slotCapacity", "dayCapacity"]) {
     if (body[key] == null || (body[key] === "" && REQUIRED_SETTINGS.includes(key))) continue;
     const problem = validSlotSetting(key, body[key]);
     if (problem) return problem;
@@ -2386,6 +2396,7 @@ function receiveMessage(customer, text, waId = "") {
   if (isStopText(text) || isStartText(text)) {
     db.prepare("UPDATE customers SET chat_done_id = (SELECT MAX(id) FROM messages WHERE customer_id = ?) WHERE id = ?").run(customer.id, customer.id);
     // One person can own several cars. Stop means stop for that phone.
+    if (isStartText(text)) forgetStop(customer.owner_id, digits);
     db.prepare("UPDATE customers SET opted_out = ? WHERE owner_id = ? AND (id = ? OR (? != '' AND mobile LIKE ?))").run(
       isStopText(text) ? 1 : 0,
       customer.owner_id,

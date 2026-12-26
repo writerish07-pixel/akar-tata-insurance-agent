@@ -65,9 +65,10 @@ export function databaseStartupMessage(dbPath, { env = process.env } = {}) {
   if (hostedOnRailway(env) && !volume) {
     return {
       path: dbPath,
+      onVolume: false,
       warning:
         "Railway has no volume attached. Staff numbers, user accounts, and other desk data live on the container disk and are deleted on the next deploy. Attach a volume; the desk stores the database on RAILWAY_VOLUME_MOUNT_PATH.",
     };
   }
-  return { path: dbPath, warning: "" };
+  return { path: dbPath, onVolume: Boolean(volume), warning: "" };
 }

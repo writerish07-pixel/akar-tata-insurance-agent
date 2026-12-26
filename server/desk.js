@@ -1,6 +1,6 @@
 import { addDaysIso, diffDays, parseDate, toIso, todayIso } from "./csv.js";
-import { db, getUserSettings, nowIso, transaction } from "./db.js";
-import { clockTime, dayClosed, openSlots, slotCounts, slotProblem, slotSettings } from "./slots.js";
+import { db, forgetStop, getUserSettings, nowIso, rememberStop, transaction } from "./db.js";
+import { clockTime, dayClosed, openSlots, placesLeft, slotCounts, slotProblem, slotSettings } from "./slots.js";
 import { activeBookingFor, appNow, failedTeamAlerts } from "./staff-alerts.js";
 import { slotDateTime } from "./templates.js";
 import { recordVisit } from "./visits.js";
@@ -21,6 +21,8 @@ const CUSTOMER_TABLES = ["messages", "bookings", "booking_tokens", "staff_alert_
 
 function deleteCustomer(customerId) {
   transaction(() => {
+    const customer = db.prepare("SELECT owner_id, mobile, opted_out FROM customers WHERE id = ?").get(customerId);
+    if (customer?.opted_out) rememberStop(customer.owner_id, customer.mobile);
     for (const table of CUSTOMER_TABLES) {
       db.prepare(`DELETE FROM ${table} WHERE customer_id = ?`).run(customerId);
     }
@@ -349,13 +351,14 @@ export function createDesk(app) {
       bookFrom: slots.from,
       bookUntil: slots.until,
       capacity: slots.capacity,
+      dayCapacity: slots.dayCapacity,
       days: Array.from({ length: 7 }, (_, i) => {
         const date = addDaysIso(from, i);
         const times = [...new Set(rows.filter((row) => row.slot_date === date).map((row) => row.slot_time))];
         return {
           date,
           closed: dayClosed(date, slots),
-          left: Object.fromEntries(times.map((time) => [time, Math.max(0, slots.capacity - (used.get(`${date} ${time}`) || 0))])),
+          left: Object.fromEntries(times.map((time) => [time, placesLeft(slots, used, date, time)])),
           bookings: rows
             .filter((row) => row.slot_date === date)
             .map((row) => ({
@@ -641,7 +644,7 @@ export function createDesk(app) {
     const old = currentBooking(customer.id);
     if (old && old.arrival === "arrived") return fail(409, "This customer has already arrived");
     if (old && old.slot_date === date && old.slot_time === time) return fail(409, `Already booked for ${date} at ${time}`);
-    const problem = slotProblem(ownerId, date, time, { staff: true });
+    const problem = slotProblem(ownerId, date, time, { staff: true, exceptCustomer: customer.id });
     if (problem) return fail(problem.status, problem.error);
     const bookingId = insertBooking(customer.id, { date, time, transport: body.transport === "pickup" ? "pickup" : "drive", confirmed: true });
     app.scheduleBookingFollowUp(bookingId, date, time);
@@ -682,6 +685,7 @@ export function createDesk(app) {
     }
     if (body.optedOut != null) {
       next.opted_out = body.optedOut ? 1 : 0;
+      if (!next.opted_out) forgetStop(customer.owner_id, next.mobile);
       next.snooze_until = null;
     }
     if (body.mobileBad != null) next.mobile_bad = body.mobileBad ? 1 : 0;
@@ -715,6 +719,7 @@ export function createDesk(app) {
   async function handle({ method, url, user, body, ownerId }) {
     const { pathname, searchParams } = url;
     if (method === "POST" && pathname === "/api/customers/bulk-delete") {
+      if (user.role !== "admin") return fail(403, "Only an admin can delete several customers at once");
       const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map(Number).filter((id) => Number.isInteger(id) && id > 0))] : [];
       if (!ids.length) return fail(400, "Select at least one customer");
       let deleted = 0;
@@ -733,7 +738,7 @@ export function createDesk(app) {
       if (pathname === "/api/chats") return { body: chats(ownerId, user, searchParams) };
       if (pathname === "/api/bookings") return { body: week(ownerId, searchParams) };
       if (pathname === "/api/slots") {
-        return { body: { ...openSlots(ownerId, { staff: true }), pickupOffered: getUserSettings(ownerId).pickupOffered === "1" } };
+        return { body: { ...openSlots(ownerId, { staff: true, exceptCustomer: Number(searchParams.get("customer")) || 0 }), pickupOffered: getUserSettings(ownerId).pickupOffered === "1" } };
       }
       if (pathname === "/api/campaigns") {
         return {

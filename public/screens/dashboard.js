@@ -1,6 +1,6 @@
 // Admin dashboard: what the reminders brought in, what is broken, and who did what.
 import { $, actions, api, busy, date, html, mobile, number, plural, put, sendStatus, stampDate, stampTime, templateLabel } from "../ui.js";
-import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, confirmSendAll, pickBox } from "./bulk.js";
+import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, confirmSendAll, keepPicks, pickBox } from "./bulk.js";
 
 const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
 
@@ -42,6 +42,7 @@ function problems(overview) {
   return [
     live && !overview.webhookProtected && ["Anyone who knows the address can post fake replies to the WhatsApp webhook.", "#settings/connections", "How to protect it"],
     !overview.teamNumbers && ["No team WhatsApp number is saved, so nobody is told about new bookings.", "#settings/team", "Add a number"],
+    overview.storage.warning && ["The next app update will erase all customers, bookings and logins, because the server has no permanent disk.", "#settings/uploads", "See how to fix it"],
     overview.sampleCustomers > 0 && live && [`${plural(overview.sampleCustomers, "made-up sample customer")} still in the list.`, "#settings/uploads", "Remove them"],
     /127\.0\.0\.1|localhost/.test(settings.publicBaseUrl) && ["Booking links point to this computer only, so customers cannot open them.", "#settings/workshop", "Set the web address"],
     overview.staffAlertSends.some((row) => row.status === "failed") && ["Some WhatsApps to the team failed.", "#settings/team", "See them"],
@@ -76,6 +77,7 @@ export function mount(root) {
       ["#today/failed", counts.failed, "Messages that failed"],
       ["#customers", now.customers, "Customers in all"],
     ];
+    const restorePicks = keepPicks(root);
     put(
       body,
       html`${fixes.length ? html`<section class="section fix"><h2>Needs fixing</h2><ul>${fixes.map(([text, link, label]) => html`<li><span>${text}</span><a class="strong" href="${link}">${label}</a></li>`)}</ul></section>` : ""}
@@ -113,6 +115,7 @@ export function mount(root) {
         </tbody></table></div>${customers.pages > 1 ? html`<p class="soft" style="margin-top:10px"><a href="#customers">Open the full customer list</a> to select customers on later pages.</p>` : ""}` : html`<p class="empty">There are no customers yet.</p>`}
       </section>`
     );
+    restorePicks();
   }
 
   function log(rows, who) {

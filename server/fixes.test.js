@@ -350,7 +350,7 @@ test("a full slot cannot be booked, and changing or cancelling frees the place",
   assert.deepEqual(tries.map((row) => row.status).sort(), [200, 409, 409]);
   const winner = links[tries.findIndex((row) => row.status === 200)];
   const other = links.find((link) => link !== winner);
-  assert.ok((await app.call("GET", `/api/book/${other}`)).data.slots.taken.includes(`${slot.date} 10:15`));
+  assert.equal((await app.call("GET", `/api/book/${other}`)).data.slots.left[`${slot.date} 10`], 0);
 
   assert.equal((await app.call("POST", `/api/book/${winner}/change`, { date: slots.days[1], time: "14:00" })).status, 200);
   assert.equal((await app.call("POST", `/api/book/${other}`, slot)).status, 200);

@@ -31,10 +31,11 @@ Old addresses (`#admin`, `#crm`, `#inbox`, `#customer`) open the matching new sc
 - See a Could not reach callback on Today, Bookings, Chats and Customers
 - See CRE stats: assigned, connected, confirmed, showed up, the other CRE outcomes, and turnaround
 - Send one reminder, a campaign, or a reminder to all customers
-- Upload Excel or CSV, download the sample, add, edit and delete customers, including bulk delete after confirmation
+- Upload Excel or CSV, download the sample, add, edit and delete customers
 
 ## Only admins can
 
+- Delete several customers at once
 - See the dashboard and the other reports
 - Preview reminders and check which templates are approved
 - Change workshop details, booking times, reminder hours, connections, team numbers and office PC keys
