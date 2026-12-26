@@ -42,6 +42,7 @@ import {
   activeBookingFor,
   appNow,
   closeNoShow,
+  CRE_LEAD_TEMPLATE,
   indiaParts,
   createTeamNumber,
   deleteTeamNumber,
@@ -84,6 +85,9 @@ import {
 import { listBotspaceApprovedTemplates, parseDeliveryUpdates, parseInbound, sendWhatsApp, verifyWebhook, webhookAllowed, webhookProtected, whatsappStatus } from "./whatsapp.js";
 import { closeFinishedVisits, markLateArrival, staleAfterVisit, unmarkedBookingFor } from "./visits.js";
 import { workshopOwnerId } from "./workshop.js";
+import { addWorkshopStaff, chosenStaff, listWorkshopStaff, removeWorkshopStaff, renameWorkshopStaff, saveChosenStaff } from "./workshop-staff.js";
+import { leadPage, saveLeadResult } from "./cre-leads.js";
+import { FEEDBACK_TEMPLATE, noteFeedbackFailure, ratePage, saveRating, sendDueFeedback } from "./feedback.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const publicDir = join(root, "public");
@@ -107,6 +111,8 @@ const APP_TEMPLATE_NAMES = [
   "service_booking_confirmed",
   "staff_booking_today",
   "staff_booking_showup",
+  CRE_LEAD_TEMPLATE.name,
+  FEEDBACK_TEMPLATE,
 ];
 
 const MIME = {
@@ -295,6 +301,8 @@ function publicBooking(booking) {
     callbackLastAt: booking.callback_last_at || "",
     assignedName: booking.assigned_name || "",
     assignedMobile: booking.assigned_mobile || "",
+    advisorName: booking.advisor_name || "",
+    mechanicName: booking.mechanic_name || "",
     assignedTeamNumberId: booking.assigned_team_number_id || null,
     transport: booking.transport || "drive",
     closed: !isActiveBooking(booking),
@@ -981,6 +989,7 @@ async function processFollowUps(now = reminderClock()) {
     await sendDueTwoHourReminders(now);
     const ownerId = dataOwnerId();
     if (!ownerId || !insideReminderHours(ownerId, now)) return;
+    await sendDueFeedback(ownerId, now, sendToCustomer);
     const today = todayIso();
     const interval = Number(getUserSettings(ownerId).serviceIntervalDays || 180);
     const customers = db
@@ -1167,7 +1176,7 @@ function seedWorkshop() {
 function removeSampleCustomers(ownerId) {
   const mine = "(SELECT id FROM customers WHERE owner_id = ? AND source = 'sample')";
   return transaction(() => {
-    for (const table of ["messages", "bookings", "booking_tokens", "staff_alert_log", "due_reminder_sends", "reminder_attempts", "call_logs", "thread_reads"]) {
+    for (const table of ["messages", "bookings", "booking_tokens", "staff_alert_log", "due_reminder_sends", "reminder_attempts", "call_logs", "thread_reads", "cre_leads", "feedback"]) {
       db.prepare(`DELETE FROM ${table} WHERE customer_id IN ${mine}`).run(ownerId);
     }
     return Number(db.prepare("DELETE FROM customers WHERE owner_id = ? AND source = 'sample'").run(ownerId).changes);
@@ -1204,6 +1213,7 @@ function adminOverview(ownerId) {
     settings: getUserSettings(ownerId),
     sampleCustomers: sampleCount(ownerId),
     webhookProtected: webhookProtected(),
+    workshopStaff: listWorkshopStaff(ownerId),
     storage: storageStatus(),
     connections: { insights: insightsStatus(), whatsapp: whatsappStatus() },
   };
@@ -1304,6 +1314,7 @@ function serveStatic(req, res, url) {
   if (path === "/login") path = "/login.html";
   if (path.startsWith("/book/")) path = "/book.html";
   if (path.startsWith("/staff/")) path = "/staff.html";
+  if (path.startsWith("/rate/")) path = "/rate.html";
   const file = resolve(publicDir, `.${path}`);
   if (!file.startsWith(publicDir) || !existsSync(file)) {
     send(res, 404, "Not found");
@@ -1570,6 +1581,24 @@ async function handleApi(req, res, url) {
     }
   }
 
+  const rateApi = pathname.match(/^\/api\/rate\/([a-f0-9]+)$/);
+  if (rateApi && (req.method === "GET" || req.method === "POST")) {
+    const result = req.method === "POST" ? saveRating(rateApi[1], parseJson(await readBody(req)), recordMessage) : {};
+    const page = ratePage(rateApi[1]);
+    if (result.error || !page) send(res, result.status || 404, { error: result.error || "This rating link is not valid" });
+    else send(res, 200, page);
+    return;
+  }
+
+  const staffLeadApi = pathname.match(/^\/api\/staff\/lead\/([a-f0-9]+)$/);
+  if (staffLeadApi && (req.method === "GET" || req.method === "POST")) {
+    const result = req.method === "POST" ? saveLeadResult(staffLeadApi[1], parseJson(await readBody(req))) : {};
+    const page = leadPage(staffLeadApi[1], { dueDateFor, bookingLink: (customer) => bookingUrl(customer, ensureToken(customer.id)) });
+    if (result.error || !page) send(res, result.status || 404, { error: result.error || "This staff link is not valid", page: page || undefined });
+    else send(res, 200, page);
+    return;
+  }
+
   const staffContactApi = pathname.match(/^\/api\/staff\/contact\/([a-f0-9]+)$/);
   if (staffContactApi && req.method === "GET") {
     const page = getStaffPage("contact", staffContactApi[1]);
@@ -1627,7 +1656,7 @@ async function handleApi(req, res, url) {
 
   if (staffArrivalApi && req.method === "POST") {
     const body = parseJson(await readBody(req));
-    const result = markStaffArrival(staffArrivalApi[1], body.arrival);
+    const result = markStaffArrival(staffArrivalApi[1], body.arrival, body);
     if (result.error) {
       send(res, result.status || 400, { error: result.error, page: result.page });
       return;
@@ -1836,6 +1865,22 @@ async function handleApi(req, res, url) {
     return;
   }
 
+  const workshopStaffApi = pathname.match(/^\/api\/workshop-staff(?:\/(\d+))?$/);
+  if (workshopStaffApi && (req.method === "GET" || req.method === "POST" || req.method === "PATCH" || req.method === "DELETE")) {
+    const id = workshopStaffApi[1];
+    if (req.method === "GET" && !id) {
+      if (requireStaff(user, res)) send(res, 200, { staff: listWorkshopStaff(dataOwnerId()) });
+      return;
+    }
+    if (!requireAdmin(user, res)) return;
+    let result = { error: "Not found", status: 404 };
+    if (req.method === "POST" && !id) result = addWorkshopStaff(dataOwnerId(), parseJson(await readBody(req)));
+    if (req.method === "PATCH" && id) result = renameWorkshopStaff(dataOwnerId(), id, parseJson(await readBody(req)));
+    if (req.method === "DELETE" && id) result = removeWorkshopStaff(dataOwnerId(), id);
+    send(res, result.error ? result.status : 200, result.error ? { error: result.error } : result);
+    return;
+  }
+
   if (req.method === "GET" && pathname === "/api/upload-keys") {
     if (!requireAdmin(user, res)) return;
     send(res, 200, { keys: listUploadKeys(user.id) });
@@ -2004,7 +2049,7 @@ async function handleApi(req, res, url) {
   if (req.method === "PATCH" && pathname === "/api/settings") {
     if (!requireAdmin(user, res)) return;
     const body = parseJson(await readBody(req));
-    const problem = settingsProblem(body);
+    const problem = settingsProblem(body) || feedbackProblem(body);
     if (problem) {
       send(res, 400, { error: problem });
       return;
@@ -2142,6 +2187,12 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: "This booking is closed" });
       return;
     }
+    const staff = arrival === "arrived" ? chosenStaff(customer.owner_id, body) : { chosen: {} };
+    if (staff.error) {
+      send(res, 400, { error: staff.error });
+      return;
+    }
+    saveChosenStaff(booking.id, staff.chosen);
     if (!open) markLateArrival(booking, arrival);
     if (arrival === "not_arrived") {
       if (open) closeNoShow(booking);
@@ -2269,7 +2320,7 @@ async function handleApi(req, res, url) {
       return;
     }
     const result = await sendToCustomer(customer, { body: outbound, bookingUrl: booking || undefined }, { body: text, bookingToken: token });
-    if (result.ok && !customer.assigned_to) {
+    if (result.ok && !customer.assigned_to && !customer.assigned_cre) {
       db.prepare("UPDATE customers SET assigned_to = ? WHERE id = ?").run(user.id, customer.id);
     }
     send(res, result.ok ? 200 : 502, {
@@ -2358,7 +2409,17 @@ const REQUIRED_SETTINGS = [
   "reminderFromHour",
   "reminderUntilHour",
 ];
-const OPTIONAL_SETTINGS = ["dayCapacity", "weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl"];
+const OPTIONAL_SETTINGS = ["dayCapacity", "weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl", "feedbackOn"];
+
+// WhatsApp only delivers approved messages. Turning this on too early would fail for every customer.
+function feedbackProblem(body) {
+  if (body.feedbackOn == null || String(body.feedbackOn) === "0") return "";
+  if (String(body.feedbackOn) !== "1") return "Feedback must be on or off";
+  const { live, provider } = whatsappStatus();
+  if (!live || provider !== "botspace" || getUserSettings(dataOwnerId()).feedbackOn === "1") return "";
+  if (listStoredTemplates().some((row) => row.name === FEEDBACK_TEMPLATE)) return "";
+  return `The WhatsApp template ${FEEDBACK_TEMPLATE} is not approved yet. After Botspace shows it as approved, open Messages, press Check with Botspace, and turn this on again.`;
+}
 
 function settingsProblem(body) {
   for (const key of ["closedDates", "weeklyOff", "slotCapacity", "dayCapacity"]) {
@@ -2431,6 +2492,7 @@ function applyDeliveryUpdate(update) {
        WHERE id = (SELECT MAX(id) FROM bookings WHERE customer_id = ? AND created_at <= ?)`
     ).run(message.customer_id, message.created_at);
   }
+  if (message.template_name === FEEDBACK_TEMPLATE) noteFeedbackFailure(message.customer_id);
   const step =
     message.template_name &&
     db

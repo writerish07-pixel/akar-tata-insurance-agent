@@ -246,6 +246,8 @@ const TEMPLATES = {
   service_booking_confirmed: "New booking, to the team",
   staff_booking_today: "Arriving today, to the team",
   staff_booking_showup: "Did they come, to the team",
+  staff_lead_assigned: "Customer to call, to the CRE",
+  service_feedback: "Rating request",
 };
 export const templateLabel = (name) => TEMPLATES[name] || name;
 

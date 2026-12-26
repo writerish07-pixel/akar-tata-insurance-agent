@@ -5,6 +5,7 @@ import { addDaysIso } from "./csv.js";
 import { markLateArrival, unmarkedBookingFor } from "./visits.js";
 import { sendWhatsApp } from "./whatsapp.js";
 import { workshopOwnerId } from "./workshop.js";
+import { chosenStaff, listWorkshopStaff, saveChosenStaff } from "./workshop-staff.js";
 
 export const STAFF_TEMPLATES = {
   booking: {
@@ -19,6 +20,11 @@ export const STAFF_TEMPLATES = {
     name: "staff_booking_showup",
     body: "Hello team, the booked time for {{1}} at {{2}} has passed. Open this link to confirm whether the customer showed up: {{3}}. Akar Tata, Jaipur, Rajasthan",
   },
+};
+
+export const CRE_LEAD_TEMPLATE = {
+  name: "staff_lead_assigned",
+  body: "Hello team, a customer has been given to you to call. Customer {{1}}, mobile {{2}}, vehicle {{3}}, reason {{4}}. Open this link to call the customer and save the result: {{5}}. Akar Tata, Jaipur, Rajasthan",
 };
 
 const ALERT_PORT = Number(process.env.PORT || 3000);
@@ -129,6 +135,8 @@ export function deleteTeamNumber(id) {
   const ownerId = workshopOwnerId();
   const row = db.prepare("SELECT * FROM team_numbers WHERE id = ? AND owner_id = ?").get(Number(id), ownerId);
   if (!row) return { error: "Team number not found", status: 404 };
+  db.prepare("UPDATE customers SET assigned_cre = NULL WHERE assigned_cre = ?").run(row.id);
+  db.prepare("UPDATE cre_leads SET closed_at = ? WHERE team_number_id = ? AND closed_at IS NULL").run(nowIso(), row.id);
   db.prepare("DELETE FROM team_numbers WHERE id = ?").run(row.id);
   return { ok: true };
 }
@@ -304,7 +312,10 @@ function staffPagePayload(kind, booking) {
       contactedAt: booking.contacted_at || "",
       closed: closed,
       assignedName: booking.assigned_name || "",
+      advisorName: booking.advisor_name || "",
+      mechanicName: booking.mechanic_name || "",
     },
+    staff: kind === "arrival" && !closed ? listWorkshopStaff(customer.owner_id) : [],
     confirmation: confirmationPayload(booking, customer),
     callback: callbackState(booking),
     dealership: getUserSettings(customer.owner_id).dealership,
@@ -383,7 +394,7 @@ export function closeNoShow(booking) {
   return db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
 }
 
-export function markStaffArrival(token, arrival) {
+export function markStaffArrival(token, arrival, people = {}) {
   const booking = bookingByToken("arrival", token);
   if (!booking) return { error: "This staff link is not valid", status: 404 };
   const value = String(arrival || "");
@@ -391,7 +402,13 @@ export function markStaffArrival(token, arrival) {
     return { error: "Mark arrived or not_arrived", status: 400 };
   }
   const unmarked = unmarkedBookingFor(booking.customer_id);
-  if (unmarked && unmarked.id === booking.id) {
+  const late = Boolean(unmarked && unmarked.id === booking.id);
+  if (value === "arrived" && (late || (isActiveBooking(booking) && (booking.arrival || "waiting") === "waiting"))) {
+    const staff = chosenStaff(workshopOwnerId(), people);
+    if (staff.error) return { error: staff.error, status: 400, page: staffPagePayload("arrival", booking) };
+    saveChosenStaff(booking.id, staff.chosen);
+  }
+  if (late) {
     const updated = markLateArrival(booking, value);
     return { ok: true, restartFollowUp: value === "not_arrived", page: staffPagePayload("arrival", updated), customerId: booking.customer_id };
   }
@@ -499,7 +516,41 @@ export function ensureBookingAssignment(booking) {
     }
     return booking;
   }
-  return saveAssignment(booking.id, pickTeamNumber(numbers));
+  // The admin gave this customer to one CRE, so their new booking goes to the same person.
+  const { assigned_cre: chosen } = db.prepare("SELECT assigned_cre FROM customers WHERE id = ?").get(booking.customer_id) || {};
+  return saveAssignment(booking.id, numbers.find((row) => row.id === chosen) || pickTeamNumber(numbers));
+}
+
+export function giveBookingTo(bookingId, number) {
+  return saveAssignment(bookingId, number);
+}
+
+export function creAlertFor(customerId, teamNumberId) {
+  return db
+    .prepare("SELECT * FROM staff_alert_log WHERE customer_id = ? AND team_number_id = ? AND kind IN ('booking', 'lead') ORDER BY created_at DESC, id DESC LIMIT 1")
+    .get(customerId, teamNumberId);
+}
+
+// Pressed by a person, so it goes now even if the last try just failed.
+export async function alertCre(booking, number) {
+  const before = latestStaffAlert(booking.id, "booking", number.mobile);
+  if (before && SUCCESS_STATUSES.has(before.status)) return { sent: true, alreadySent: true };
+  await sendStaffKind(booking, "booking", { now: true });
+  const alert = latestStaffAlert(booking.id, "booking", number.mobile);
+  return { sent: Boolean(alert && SUCCESS_STATUSES.has(alert.status)), mode: alert?.status === "recorded" ? "local" : "live", error: alert?.error || "" };
+}
+
+export async function sendCreLead(customer, lead, number) {
+  const url = publicStaffUrl(customer, "/staff/lead", lead.token);
+  // WhatsApp refuses an empty value in a template.
+  const variables = [customer.name, customer.mobile || "not saved", vehicleLabel(customer) || "not saved", lead.reason || "call the customer", url];
+  const body = fillTemplate(CRE_LEAD_TEMPLATE.body, variables);
+  const result = await sendWhatsApp({ mobile: number.mobile, body, templateName: CRE_LEAD_TEMPLATE.name, templateVariables: variables });
+  db.prepare(
+    `INSERT INTO staff_alert_log (customer_id, team_number_id, mobile, kind, template_name, body, staff_url, wa_id, status, error, created_at)
+     VALUES (?, ?, ?, 'lead', ?, ?, ?, ?, ?, ?, ?)`
+  ).run(customer.id, number.id, number.mobile, CRE_LEAD_TEMPLATE.name, body, url, result.waId || "", result.status, result.error || "", nowIso());
+  return { sent: result.ok, mode: result.mode, error: result.ok ? "" : result.error || "WhatsApp did not send it." };
 }
 
 function firstSuccessfulBookingAlert(bookingId) {
@@ -540,11 +591,11 @@ export function bookingAlertSentAt(booking) {
   return firstSuccessfulBookingAlert(booking.id)?.created_at || "";
 }
 
-function shouldSendStaffAlert(booking, kind, number, { retrying = false } = {}) {
+function shouldSendStaffAlert(booking, kind, number, { retrying = false, now = false } = {}) {
   const latest = latestStaffAlert(booking.id, kind, number.mobile);
   if (latest && SUCCESS_STATUSES.has(latest.status)) return false;
   if (retrying && kind === "booking" && booking.assigned_mobile && booking.assigned_mobile !== number.mobile) return false;
-  if (latest && latest.status === "failed") {
+  if (!now && latest && latest.status === "failed") {
     if ((latest.attempts || 1) >= MAX_ALERT_ATTEMPTS) return false;
     const wait = retryWaitMs();
     const attemptedAt = Date.parse(latest.created_at);

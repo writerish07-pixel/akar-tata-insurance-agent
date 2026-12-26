@@ -31,8 +31,30 @@ export async function confirmBooking(id) {
   else toast(local ? "Booking confirmed. WhatsApp is not connected, so no message was sent." : "Booking confirmed and WhatsApp sent.");
 }
 
+const staffChoice = (staff, role, label) => {
+  const list = staff.filter((person) => person.role === role);
+  if (!list.length) return "";
+  return html`<label class="field">${label} <select name="${role}Id" required><option value="">Choose</option>${list.map((person) => html`<option value="${person.id}">${person.name}</option>`)}</select></label>`;
+};
+export const attendedBy = (staff) => html`${staffChoice(staff, "advisor", "Service advisor")}${staffChoice(staff, "mechanic", "Mechanic")}`;
+
 export async function markArrival(id, arrival) {
-  const { reminder } = await post(`/api/customers/${id}/arrival`, { arrival });
+  if (arrival !== "arrived") return saveArrival(id, { arrival });
+  const { staff } = await api("/api/workshop-staff");
+  if (!staff.length) return saveArrival(id, { arrival });
+  // Resolves on closing too, so the button that opened this can be pressed again.
+  return new Promise((resolve) => {
+    const box = dialog("Who attended this car?", html`<p>Both names are needed. They are used for the customer's rating and the dashboard.</p>${attendedBy(staff)}`, {
+      submit: "Mark as arrived",
+      onSubmit: (values) => saveArrival(id, { arrival, ...values }),
+    });
+    box.addEventListener("close", () => resolve());
+  });
+}
+
+async function saveArrival(id, body) {
+  const { arrival } = body;
+  const { reminder } = await post(`/api/customers/${id}/arrival`, body);
   if (arrival !== "not_arrived") return toast(arrival === "arrived" ? "Marked as arrived." : "Changed back to waiting.");
   if (!reminder.sent) return toast(`Marked as did not come. No new WhatsApp was sent. ${reminder.error}`, true);
   toast(reminder.mode === "local" ? "Marked as did not come. WhatsApp is not connected, so no reminder was sent." : "Marked as did not come. A new reminder was sent.");
@@ -135,7 +157,7 @@ function eventText(event) {
   }
   if (event.kind === "booking") {
     const [day, clock] = event.slot.split(" ");
-    return html`${event.text} ${date(day, { short: true })}, ${time(clock)}`;
+    return html`${event.text} ${date(day, { short: true })}, ${time(clock)}${event.note ? html`<br><span class="soft">${event.note}</span>` : ""}`;
   }
   const text = event.text.replace(/\d{4}-\d\d-\d\d/, (iso) => date(iso));
   return html`${text}. <span class="soft">${event.by}</span>${event.note ? html`<br><q>${event.note}</q>` : ""}`;
@@ -160,6 +182,8 @@ export function bookingBox(row) {
   const calledAt = callWhen(booking);
   const facts = [
     unsent && (canMessage ? "The confirmation WhatsApp has not reached the customer" : "No confirmation WhatsApp, because messages are stopped"),
+    booking.advisorName && `Service advisor ${booking.advisorName}`,
+    booking.mechanicName && `Mechanic ${booking.mechanicName}`,
     booking.transport === "pickup" && "Collect the car from home",
     booking.assignedName && `Given to ${booking.assignedName}${booking.assignedMobile ? `, ${mobile(booking.assignedMobile)}` : ""}`,
     booking.contactStatus === "contacted" && `The team has called the customer${calledAt ? `, ${calledAt}` : ""}`,

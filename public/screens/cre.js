@@ -1,5 +1,6 @@
 // CRE figures for signed-in CRM staff. Settings, users, and the admin dashboard stay closed.
-import { $, actions, api, busy, date, html, mobile, put } from "../ui.js";
+import { $, actions, api, busy, html, mobile, put } from "../ui.js";
+import { givenTable } from "./dashboard.js";
 
 function tat(ms) {
   if (ms == null) return "—";
@@ -37,6 +38,7 @@ export function mount(root) {
         <h3 style="margin-top:18px">Rates and turnaround</h3>
         <div class="scroll"><table><thead><tr><th>CRE</th><th class="num">Connected</th><th class="num">Confirmed</th><th class="num">Show-up</th><th class="num">Call TAT</th><th class="num">Confirm TAT</th></tr></thead><tbody>${report.cre.map((row) => html`<tr><th scope="row">${row.name || mobile(row.mobile)}</th><td class="num">${row.connectedRate}%</td><td class="num">${row.confirmedRate}%</td><td class="num">${row.showUpRate}%</td><td class="num">${tat(row.avgCallTatMs)}</td><td class="num">${tat(row.avgConfirmTatMs)}</td></tr>`)}</tbody></table></div>` : html`<p class="soft">No bookings were given to a CRE in this period.</p>`}
         ${report.creLeads.length ? html`<h3 style="margin-top:18px">Lead turnaround</h3><div class="scroll"><table><thead><tr><th>Customer</th><th>CRE</th><th>Call</th><th>Confirmation</th><th>Visit</th><th class="num">Call TAT</th><th class="num">Confirm TAT</th></tr></thead><tbody>${report.creLeads.map((row) => html`<tr><th scope="row">${row.name}</th><td>${row.creName || mobile(row.creMobile)}</td><td>${row.contactStatus === "contacted" ? "Called" : row.contactStatus === "not_contacted" ? "Could not reach" : "Not marked"}</td><td>${row.confirmedAt ? "Confirmed" : "Not confirmed"}</td><td>${row.arrival === "arrived" ? "Came in" : row.arrival === "not_arrived" ? "Did not come" : "Waiting"}</td><td class="num">${tat(row.callTatMs)}</td><td class="num">${tat(row.confirmTatMs)}</td></tr>`)}</tbody></table></div>` : ""}
+        ${givenTable(report.creGiven)}
       </section>`
     );
   }

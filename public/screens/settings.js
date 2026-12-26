@@ -2,7 +2,7 @@ import { $, actions, addDays, api, busy, dialog, html, mobile, patch, plural, po
 import { uploadFile } from "./customers.js";
 import { editDialog } from "./customer.js";
 
-const TABS = { workshop: "Workshop", booking: "Booking", reminders: "Reminders", connections: "Connections", uploads: "Uploads", team: "Team numbers", office: "Office PC" };
+const TABS = { workshop: "Workshop", booking: "Booking", reminders: "Reminders", connections: "Connections", uploads: "Uploads", team: "Team", office: "Office PC" };
 const WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const hour = (value) => (value === 24 || value === 0 ? "Midnight" : value === 12 ? "Noon" : `${value % 12} ${value < 12 ? "am" : "pm"}`);
 const hours = (chosen, from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i).map((value) => html`<option value="${value}" ${String(value) === String(chosen) ? html`selected` : ""}>${hour(value)}</option>`);
@@ -39,6 +39,7 @@ const views = {
       <label class="field">Days between services <input name="serviceIntervalDays" type="number" min="1" max="1000" required value="${settings.serviceIntervalDays}"><small>Used when the report gives no next service date, and after each visit</small></label>
       ${pick("dueSoonTemplate", "Template for “due soon”", "Optional. An approved template with name, car, date and link. Lets you message people on any day before the service date.")}
       ${pick("overdueTemplate", "Template for “overdue”", "Optional. Without one, overdue customers get the “due today” template.")}
+      <label class="check full"><input type="checkbox" name="feedback" ${settings.feedbackOn === "1" ? html`checked` : ""}> Ask for a rating the day after each visit. Needs the approved template service_feedback.</label>
     </div><datalist id="template-names">${names.map((name) => html`<option value="${name}"></option>`)}</datalist>${save}</form>`;
   },
 
@@ -60,9 +61,15 @@ const views = {
       <section><h2>Customer list</h2><p class="soft">Excel or CSV from the Next Service Type Report. The same chassis is updated. A new row whose mobile already belongs to another customer is rejected, and that existing customer is not overwritten.</p><div class="row" style="margin-top:12px"><button type="button" class="pri" data-do="upload">Choose file</button><input type="file" hidden accept=".csv,text/csv,.xlsx"><a class="sec" href="/api/import/sample.xlsx" download>Download sample Excel</a><button type="button" class="sec" data-do="add">Add one customer</button></div></section>
       <section><h2>Sample customers</h2><p class="soft">${sampleCustomers ? `${plural(sampleCustomers, "made-up customer")} in the list. They never get a real WhatsApp.` : "Made-up customers for trying the app out."}</p><div class="row" style="margin-top:12px">${sampleCustomers ? html`<button type="button" class="sec warn" data-do="unsample">Remove sample customers</button>` : connections.whatsapp.live ? html`<p>Not available while WhatsApp is connected.</p>` : html`<button type="button" class="sec" data-do="sample">Load sample customers</button>`}</div></section></div>`,
 
-  team: ({ staffAlertSends }, extra) => html`<div class="form"><section><h2>Team WhatsApp numbers</h2><p class="soft">Each booking is given to one saved number, chosen at random among the numbers with the fewest bookings, so every saved number is used. The same booking alert is not sent to every number. That CRE gets the booking, arrival and no-show WhatsApps, with a link to mark them. They do not need a login.</p>
+  team: ({ staffAlertSends }, extra) => html`<div class="form"><section><h2>Team WhatsApp numbers</h2><p class="soft">Each booking is given to one saved number, chosen at random among the numbers with the fewest bookings, so every saved number is used. The same booking alert is not sent to every number. That CRE gets the booking, arrival and no-show WhatsApps, with a link to mark them. They do not need a login. In Chats you can also give any customer to one of them, and they are told on WhatsApp.</p>
       <ul class="log">${extra.numbers.length ? extra.numbers.map((row) => html`<li><span><strong>${row.name}</strong><br>${mobile(row.mobile)}</span><span class="row"><button type="button" class="sec" data-do="member" data-id="${row.id}">Edit</button><button type="button" class="sec warn" data-do="unmember" data-id="${row.id}">Remove</button></span></li>`) : html`<li>No numbers yet.</li>`}</ul>
       <div style="margin-top:12px"><button type="button" class="pri" data-do="member">Add number</button></div></section>
+      ${[["advisor", "Service advisors", "Add service advisor"], ["mechanic", "Mechanics", "Add mechanic"]].map(([role, title, add]) => {
+        const people = extra.staff.filter((person) => person.role === role);
+        return html`<section><h2>${title}</h2><p class="soft">${role === "advisor" ? "When a car arrives, one name from this list must be chosen. The dashboard then shows each advisor's cars and ratings." : "Also chosen when a car arrives, so an unhappy customer can be traced to who worked on the car."}</p>
+          <ul class="log">${people.length ? people.map((person) => html`<li><strong>${person.name}</strong><span class="row"><button type="button" class="sec" data-do="person" data-role="${role}" data-id="${person.id}">Edit</button><button type="button" class="sec warn" data-do="unperson" data-id="${person.id}">Remove</button></span></li>`) : html`<li>No names yet, so arrivals are saved without one.</li>`}</ul>
+          <div style="margin-top:12px"><button type="button" class="pri" data-do="person" data-role="${role}">${add}</button></div></section>`;
+      })}
       <section><h2>Latest to the team</h2><ul class="log">${staffAlertSends.length ? staffAlertSends.map((row) => html`<li><span><strong>${row.teamName || mobile(row.mobile)}</strong>, about ${row.name}<br><span class="soft">${templateLabel(row.templateName)}</span>${row.error ? html`<br><span class="urgent">${row.error}</span>` : ""}</span><span class="${row.status === "failed" ? "urgent strong" : "soft"}">${sendStatus(row.status)}<br>${stampDate(row.createdAt, { short: true })}, ${stampTime(row.createdAt)}</span></li>`) : html`<li>Nothing sent yet.</li>`}</ul></section></div>`,
 
   office: (_, extra) => html`<div class="form"><section><h2>Office PC</h2><p class="soft">The PC that can open Tata Insights sends the report here by itself. It needs a key. The Tata password stays on that PC.</p>
@@ -72,7 +79,7 @@ const views = {
 
 const extras = {
   reminders: () => api("/api/templates"),
-  team: () => api("/api/team-numbers"),
+  team: async () => ({ ...(await api("/api/team-numbers")), ...(await api("/api/workshop-staff")) }),
   office: () => api("/api/upload-keys"),
 };
 
@@ -112,6 +119,7 @@ export function mount(root, { arg }) {
       values.weeklyOff = new FormData(form).getAll("off").join(",");
       values.pickupOffered = form.pickup.checked ? "1" : "0";
     }
+    if (tab === "reminders") values.feedbackOn = form.feedback.checked ? "1" : "0";
     busy($('[type="submit"]', form), async () => {
       await patch("/api/settings", values);
       toast("Settings saved.");
@@ -154,6 +162,17 @@ export function mount(root, { arg }) {
         },
       });
     },
+    person: (button) => {
+      const { role, id } = button.dataset;
+      const row = extra.staff.find((person) => person.id === Number(id));
+      dialog(`${row ? "Edit" : "Add"} ${role === "advisor" ? "service advisor" : "mechanic"}`, html`<label class="field">Name <input name="name" required maxlength="80" value="${row?.name}"></label>`, {
+        onSubmit: async (values) => {
+          await (row ? patch(`/api/workshop-staff/${row.id}`, values) : post("/api/workshop-staff", { role, ...values }));
+          await refresh();
+        },
+      });
+    },
+    unperson: (button) => ask("Remove name", "They can no longer be chosen for a car. Their past cars and ratings stay on the dashboard.", "Remove", () => api(`/api/workshop-staff/${button.dataset.id}`, { method: "DELETE" })),
     unmember: (button) => ask("Remove number", "This number gets no more booking messages.", "Remove", () => api(`/api/team-numbers/${button.dataset.id}`, { method: "DELETE" })),
     key: () =>
       dialog("Create key", html`<label class="field">Which PC is it for? <input name="label" maxlength="80" value="Office PC"></label>`, {

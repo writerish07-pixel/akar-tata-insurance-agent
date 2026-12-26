@@ -1,9 +1,11 @@
 import { addDaysIso, diffDays, parseDate, toIso, todayIso } from "./csv.js";
 import { db, forgetStop, getUserSettings, nowIso, rememberStop, transaction } from "./db.js";
 import { clockTime, dayClosed, openSlots, placesLeft, slotCounts, slotProblem, slotSettings } from "./slots.js";
-import { activeBookingFor, appNow, failedTeamAlerts } from "./staff-alerts.js";
+import { activeBookingFor, appNow, failedTeamAlerts, listTeamNumbers } from "./staff-alerts.js";
 import { slotDateTime } from "./templates.js";
 import { recordVisit } from "./visits.js";
+import { closeLeads, creLeadFigures, creStatus, giveToCre } from "./cre-leads.js";
+import { FEEDBACK_TEMPLATE, serviceFigures, solveFeedback } from "./feedback.js";
 import { whatsappStatus } from "./whatsapp.js";
 
 const QUEUES = ["reply", "confirm", "arriving", "call", "failed"];
@@ -11,13 +13,14 @@ const CALL_RESULTS = {
   booked: "Booked on the call",
   callback: "Asked to be called later",
   no_answer: "No answer",
+  talked: "Spoke to the customer",
   serviced_elsewhere: "Serviced elsewhere",
   wrong_number: "Wrong number",
   stop: "Asked for no more messages",
 };
 const DROPPED = "('cancelled', 'moved', 'lapsed')";
 const PAGE_SIZE = 50;
-const CUSTOMER_TABLES = ["messages", "bookings", "booking_tokens", "staff_alert_log", "due_reminder_sends", "reminder_attempts", "call_logs", "thread_reads"];
+const CUSTOMER_TABLES = ["messages", "bookings", "booking_tokens", "staff_alert_log", "due_reminder_sends", "reminder_attempts", "call_logs", "thread_reads", "cre_leads", "feedback"];
 
 function deleteCustomer(customerId) {
   transaction(() => {
@@ -249,7 +252,8 @@ export function createDesk(app) {
     for (const row of db.prepare("SELECT * FROM bookings WHERE customer_id = ? ORDER BY id DESC LIMIT 15").all(customer.id)) {
       const slot = `${row.slot_date} ${row.slot_time}`;
       events.push({ at: row.created_at, kind: "booking", text: "Booked for", slot });
-      if (row.arrival === "arrived") events.push({ at: row.arrived_at || row.closed_at || row.created_at, kind: "booking", text: "Arrived for", slot });
+      const people = [row.advisor_name && `Advisor ${row.advisor_name}`, row.mechanic_name && `mechanic ${row.mechanic_name}`].filter(Boolean).join(", ");
+      if (row.arrival === "arrived") events.push({ at: row.arrived_at || row.closed_at || row.created_at, kind: "booking", text: "Arrived for", slot, note: people });
       if (row.arrival === "not_arrived") events.push({ at: row.closed_at || row.created_at, kind: "booking", text: "Did not come for", slot });
       if (row.status === "cancelled") events.push({ at: row.closed_at, kind: "booking", text: "Cancelled", slot });
     }
@@ -270,6 +274,7 @@ export function createDesk(app) {
     return {
       assignedTo: assigned ? customer.assigned_to : null,
       assignedName: assigned ? assigned.user_id : "",
+      cre: creStatus(customer),
       note: customer.note || "",
       noteBy: customer.note_by || "",
       noteAt: customer.note_at || "",
@@ -299,6 +304,8 @@ export function createDesk(app) {
       all: () => true,
     };
     const names = new Map(staffNames().map((row) => [row.id, row.name]));
+    const cres = listTeamNumbers(ownerId).map(({ id, name }) => ({ id, name }));
+    const creNames = new Map(cres.map((row) => [row.id, row.name]));
     const read = new Map(db.prepare("SELECT * FROM thread_reads").all().map((row) => [row.customer_id, row.last_read_id]));
     return {
       counts: Object.fromEntries(Object.entries(tests).map(([key, test]) => [key, items.filter(test).length])),
@@ -320,11 +327,12 @@ export function createDesk(app) {
             waiting: item.waiting,
             unread: Boolean(item.chat.last_in && item.chat.last_in > (read.get(item.customer.id) || 0)),
             assignedTo: item.customer.assigned_to,
-            assignedName: names.get(item.customer.assigned_to) || "",
+            assignedName: names.get(item.customer.assigned_to) || creNames.get(item.customer.assigned_cre) || "",
             booking: app.publicBooking(item.active),
           };
         }),
       staff: staffNames(),
+      cres,
       whatsapp: whatsappStatus(),
     };
   }
@@ -408,9 +416,9 @@ export function createDesk(app) {
           .prepare(
             `SELECT created_at FROM staff_alert_log
              WHERE booking_id = ? AND kind = 'booking' AND status IN ('sent', 'recorded')
-             ORDER BY id LIMIT 1`
+             ORDER BY mobile = ? DESC, id LIMIT 1`
           )
-          .get(booking.id)?.created_at || "";
+          .get(booking.id, booking.assigned_mobile || "")?.created_at || "";
       const callTatMs = booking.contacted_at && alertAt ? msBetween(alertAt, booking.contacted_at) : null;
       const confirmAt = booking.confirmation_sent_at || booking.confirmed_at || "";
       const confirmTatMs = confirmAt && alertAt ? msBetween(alertAt, confirmAt) : null;
@@ -495,7 +503,7 @@ export function createDesk(app) {
     const day = (column) => `date(${column}, '+330 minutes')`;
     const mine = "customer_id IN (SELECT id FROM customers WHERE owner_id = ?)";
     const range = [ownerId, first];
-    const due = "m.template_name IS NOT NULL AND m.template_name NOT LIKE 'booking%' AND m.template_name NOT LIKE 'service_booking%'";
+    const due = `m.template_name IS NOT NULL AND m.template_name NOT LIKE 'booking%' AND m.template_name NOT LIKE 'service_booking%' AND m.template_name != '${FEEDBACK_TEMPLATE}'`;
     const reminders = db
       .prepare(
         `SELECT ${day("m.created_at")} AS day, m.status, COUNT(*) AS n FROM messages m
@@ -574,6 +582,8 @@ export function createDesk(app) {
       people,
       cre: cre.people,
       creLeads: cre.leads,
+      creGiven: creLeadFigures(ownerId, first),
+      service: serviceFigures(ownerId, first, today),
       now: {
         customers: items.length,
         overdue: items.filter((item) => item.status === "overdue").length,
@@ -603,6 +613,15 @@ export function createDesk(app) {
         twoHourScheduled: active.filter((row) => row.follow_up_reminder_at && !row.follow_up_sent_at).length,
       },
     };
+  }
+
+  // Goes into the WhatsApp to the CRE, so it is one short line.
+  function leadReason(ownerId, customer) {
+    const item = scan(ownerId).find((row) => row.customer.id === customer.id);
+    if (item.waiting) return "waiting for a reply on WhatsApp";
+    if (item.noShow) return `did not come on ${item.noShow.slot_date}`;
+    if (item.days == null) return "service reminder call";
+    return item.days < 0 ? `service was due on ${item.dueDate}` : `service due on ${item.dueDate}`;
   }
 
   function logCall(customer, user, result, { note = "", callbackOn = "" } = {}) {
@@ -705,6 +724,7 @@ export function createDesk(app) {
   }
 
   const CUSTOMER = /^\/api\/customers\/(\d+)(?:\/(call|book|cancel-booking|dismiss))?$/;
+  const SOLVE = /^\/api\/feedback\/(\d+)\/solve$/;
   const THREAD = /^\/api\/threads\/(\d+)\/(assign|done)$/;
 
   function matches(method, pathname) {
@@ -712,7 +732,7 @@ export function createDesk(app) {
     return Boolean(
       (method === "POST" && pathname === "/api/customers/bulk-delete") ||
         (customer && ((method === "PATCH" || method === "DELETE") ? !customer[2] : method === "POST" && customer[2])) ||
-        (method === "POST" && THREAD.test(pathname))
+        (method === "POST" && (THREAD.test(pathname) || SOLVE.test(pathname)))
     );
   }
 
@@ -730,6 +750,10 @@ export function createDesk(app) {
         deleted += 1;
       }
       return { body: { ok: true, deleted } };
+    }
+    if (method === "POST" && SOLVE.test(pathname)) {
+      if (user.role !== "admin") return fail(403, "Admin access is required");
+      return solveFeedback(ownerId, pathname.match(SOLVE)[1], user.user_id) ? { body: { ok: true } } : fail(404, "This rating is not open");
     }
     if (method === "GET") {
       if (pathname === "/api/today") return { body: today(ownerId, searchParams) };
@@ -755,7 +779,7 @@ export function createDesk(app) {
       }
       if (pathname === "/api/cre-stats") {
         const report = reports(ownerId, searchParams);
-        return { body: { days: report.days, from: report.from, to: report.to, cre: report.cre, creLeads: report.creLeads } };
+        return { body: { days: report.days, from: report.from, to: report.to, cre: report.cre, creLeads: report.creLeads, creGiven: report.creGiven } };
       }
     }
     const customerMatch = pathname.match(CUSTOMER);
@@ -771,9 +795,14 @@ export function createDesk(app) {
       if (match[2] === "done") {
         db.prepare("UPDATE customers SET chat_done_id = (SELECT COALESCE(MAX(id), 0) FROM messages WHERE customer_id = ?) WHERE id = ?").run(customer.id, customer.id);
       } else {
+        if (body.creId) {
+          const given = await giveToCre(customer, body.creId, { by: user.user_id, reason: leadReason(ownerId, customer) });
+          return given.error && !given.ok ? fail(given.status, given.error) : { body: { ok: true, alert: given, ...chatDetails(find()) } };
+        }
         const target = body.userId ? db.prepare("SELECT id FROM users WHERE id = ? AND active = 1").get(Number(body.userId)) : null;
         if (body.userId && !target) return fail(400, "That person does not have an active account");
-        db.prepare("UPDATE customers SET assigned_to = ? WHERE id = ?").run(target ? target.id : null, customer.id);
+        db.prepare("UPDATE customers SET assigned_to = ?, assigned_cre = NULL WHERE id = ?").run(target ? target.id : null, customer.id);
+        closeLeads(customer.id);
       }
       return { body: { ok: true, ...chatDetails(find()) } };
     }

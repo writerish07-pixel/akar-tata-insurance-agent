@@ -1,5 +1,5 @@
 // Admin dashboard: what the reminders brought in, what is broken, and who did what.
-import { $, actions, api, busy, date, html, mobile, number, plural, put, sendStatus, stampDate, stampTime, templateLabel } from "../ui.js";
+import { $, actions, api, busy, date, dialog, html, mobile, number, plural, post, put, sendStatus, stampDate, stampTime, templateLabel } from "../ui.js";
 import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, confirmSendAll, keepPicks, pickBox } from "./bulk.js";
 
 const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
@@ -13,6 +13,34 @@ function tat(ms) {
   if (hours < 48) return rest ? `${hours} h ${rest} min` : `${hours} h`;
   const days = Math.floor(hours / 24);
   return `${days} d ${hours % 24} h`;
+}
+
+export const givenTable = (rows) =>
+  rows.length
+    ? html`<h3 style="margin-top:18px">Customers given to a CRE to call</h3><div class="scroll"><table><thead><tr><th>CRE</th><th class="num">Given</th><th class="num">Spoke</th><th class="num">Could not reach</th><th class="num">Not marked</th><th class="num">Booked after</th></tr></thead><tbody>${rows.map((row) => html`<tr><th scope="row">${row.name}</th><td class="num">${row.given}</td><td class="num">${row.called}</td><td class="num">${row.notReached}</td><td class="num">${row.notMarked}</td><td class="num">${row.booked}</td></tr>`)}</tbody></table></div>`
+    : "";
+
+const attended = (row) => html`${row.advisor || "Not recorded"}<br><span class="soft">${row.mechanic || "Not recorded"}</span>`;
+
+const peopleTable = (rows, label) =>
+  rows.length
+    ? html`<div class="scroll"><table><thead><tr><th>${label}</th><th class="num">Cars</th><th class="num">Rated</th><th class="num">Average</th><th class="num">Unhappy</th></tr></thead><tbody>${rows.map((row) => html`<tr><th scope="row">${row.name}</th><td class="num">${row.cars}</td><td class="num">${row.rated}</td><td class="num">${row.average ?? "None yet"}</td><td class="num ${row.unhappy ? "urgent strong" : ""}">${row.unhappy}</td></tr>`)}</tbody></table></div>`
+    : html`<p class="soft">No cars in this period.</p>`;
+
+function serviceView(service) {
+  return html`<section class="section" id="unhappy"><h2>Unhappy customers to call</h2>
+      ${service.unhappy.length
+        ? html`<div class="scroll"><table><thead><tr><th>Customer</th><th>Rating</th><th>What they said</th><th>Advisor and mechanic</th><th></th></tr></thead><tbody>${service.unhappy.map((row) => html`<tr><th scope="row"><a href="#chats/${row.customerId}">${row.name}</a><br><span class="small soft" style="font-weight:400">${row.model} ${row.registration}<br>Visit ${date(row.visit, { short: true })}</span></th><td class="urgent strong">${row.rating} of 5</td><td>${row.comment || html`<span class="soft">No comment</span>`}</td><td>${attended(row)}</td><td><button type="button" class="sec" data-do="solve" data-id="${row.id}">Mark solved</button></td></tr>`)}</tbody></table></div>`
+        : html`<p class="soft">${service.on || service.rated ? "Nobody is waiting. Anyone who gives 3 or less is listed here." : html`Ratings are switched off. <a href="#settings/reminders">Switch them on</a> after WhatsApp approves the message.`}</p>`}
+    </section>
+    <section class="section"><h2>Service quality</h2>
+      <div class="steps">
+        <div><h3>Ratings</h3><dl class="facts"><dt>Cars that came</dt><dd>${number(service.cars)}</dd><dt>Asked for a rating</dt><dd>${number(service.asked)}</dd><dt>Gave a rating</dt><dd>${number(service.rated)}</dd><dt>Average</dt><dd>${service.average == null ? "None yet" : `${service.average} of 5`}</dd>${service.notRecorded ? html`<dt>Advisor or mechanic missing</dt><dd>${number(service.notRecorded)}</dd>` : ""}</dl></div>
+        <div><h3>Service advisors</h3>${peopleTable(service.advisors, "Advisor")}</div>
+        <div><h3>Mechanics</h3>${peopleTable(service.mechanics, "Mechanic")}</div>
+      </div>
+      ${service.latest.length ? html`<details style="margin-top:14px"><summary class="strong">All ratings in this period</summary><div class="scroll"><table><thead><tr><th>Customer</th><th class="num">Rating</th><th>What they said</th><th>Advisor and mechanic</th><th>Booking given to</th></tr></thead><tbody>${service.latest.map((row) => html`<tr><th scope="row"><a href="#chats/${row.customerId}">${row.name}</a></th><td class="num">${row.rating}</td><td>${row.comment}${row.solvedAt ? html`<br><span class="soft">Solved by ${row.solvedBy}</span>` : ""}</td><td>${attended(row)}</td><td>${row.cre}</td></tr>`)}</tbody></table></div></details>` : ""}
+    </section>`;
 }
 
 function columns(series, key, label) {
@@ -42,6 +70,7 @@ function problems(overview) {
   return [
     live && !overview.webhookProtected && ["Anyone who knows the address can post fake replies to the WhatsApp webhook.", "#settings/connections", "How to protect it"],
     !overview.teamNumbers && ["No team WhatsApp number is saved, so nobody is told about new bookings.", "#settings/team", "Add a number"],
+    ["advisor", "mechanic"].some((role) => !overview.workshopStaff.some((person) => person.role === role)) && ["Service advisor and mechanic names are not filled in, so cars arrive without a record of who attended them.", "#settings/team", "Add names"],
     overview.storage.warning && ["The next app update will erase all customers, bookings and logins, because the server has no permanent disk.", "#settings/uploads", "See how to fix it"],
     overview.sampleCustomers > 0 && live && [`${plural(overview.sampleCustomers, "made-up sample customer")} still in the list.`, "#settings/uploads", "Remove them"],
     /127\.0\.0\.1|localhost/.test(settings.publicBaseUrl) && ["Booking links point to this computer only, so customers cannot open them.", "#settings/workshop", "Set the web address"],
@@ -88,6 +117,7 @@ export function mount(root) {
           <div><h3>Bookings to visits</h3><dl class="facts"><dt>Bookings made</dt><dd>${number(report.bookings)}</dd><dt>Came in</dt><dd>${number(visits.arrived)}${finished ? ` (${percent(visits.arrived, finished)} of those marked)` : ""}</dd><dt>Did not come</dt><dd>${number(visits.noShow)}</dd><dt>Cancelled</dt><dd>${number(visits.cancelled)}</dd><dt>Not marked yet</dt><dd>${number(visits.unmarked)}</dd></dl></div>
           <div><h3>Open bookings</h3><dl class="facts"><dt>Confirmed</dt><dd>${bookings.confirmed} of ${bookings.booked}</dd><dt>Called by the team</dt><dd>${bookings.contacted}</dd><dt>Confirmation sent</dt><dd>${bookings.confirmationsSent}</dd><dt>2-hour reminder</dt><dd>${bookings.twoHourSent} sent, ${bookings.twoHourScheduled} to go</dd><dt>Waiting to arrive</dt><dd>${bookings.waiting}</dd></dl></div>
         </div></section>
+      ${serviceView(report.service)}
       <section class="section charts">
         ${[["reminders", "Reminders"], ["bookings", "Bookings"]].map(([name, label]) => html`<div class="chart"><h3>${label} each day</h3>${report.series.some((row) => row[name]) ? columns(report.series, name, label) : html`<p class="empty">None in this period.</p>`}</div>`)}
       </section>
@@ -98,6 +128,7 @@ export function mount(root) {
         <h3 style="margin-top:18px">Rates and turnaround</h3>
         <div class="scroll"><table><thead><tr><th>CRE</th><th class="num">Connected</th><th class="num">Confirmed</th><th class="num">Show-up</th><th class="num">Call TAT</th><th class="num">Confirm TAT</th></tr></thead><tbody>${report.cre.map((row) => html`<tr><th scope="row">${row.name || mobile(row.mobile)}</th><td class="num">${row.connectedRate}%</td><td class="num">${row.confirmedRate}%</td><td class="num">${row.showUpRate}%</td><td class="num">${tat(row.avgCallTatMs)}</td><td class="num">${tat(row.avgConfirmTatMs)}</td></tr>`)}</tbody></table></div>` : html`<p class="soft">No bookings were given to a CRE in this period.</p>`}
         ${report.creLeads.length ? html`<h3 style="margin-top:18px">Lead turnaround</h3><div class="scroll"><table><thead><tr><th>Customer</th><th>CRE</th><th>Call</th><th>Confirmation</th><th>Visit</th><th class="num">Call TAT</th><th class="num">Confirm TAT</th></tr></thead><tbody>${report.creLeads.map((row) => html`<tr><th scope="row">${row.name}</th><td>${row.creName || mobile(row.creMobile)}</td><td>${row.contactStatus === "contacted" ? "Called" : row.contactStatus === "not_contacted" ? "Could not reach" : "Not marked"}</td><td>${row.confirmedAt ? "Confirmed" : "Not confirmed"}</td><td>${row.arrival === "arrived" ? "Came in" : row.arrival === "not_arrived" ? "Did not come" : "Waiting"}</td><td class="num">${tat(row.callTatMs)}</td><td class="num">${tat(row.confirmTatMs)}</td></tr>`)}</tbody></table></div>` : ""}
+        ${givenTable(report.creGiven)}
       </section>
       <section class="section steps">
         <div><h2>Calls</h2>${report.people.length ? html`<table><thead><tr><th>Who</th><th class="num">Calls</th><th class="num">Booked</th></tr></thead><tbody>${report.people.map((row) => html`<tr><th scope="row">${row.name}</th><td class="num">${row.calls}</td><td class="num">${row.booked}</td></tr>`)}</tbody></table><dl class="facts" style="margin-top:12px">${report.calls.map((row) => html`<dt>${row.label}</dt><dd>${row.n}</dd>`)}</dl>` : html`<p class="soft">No calls saved in this period. Staff save them from Today.</p>`}</div>
@@ -129,6 +160,14 @@ export function mount(root) {
       root.querySelectorAll("[data-days]").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
       busy(null, refresh);
     },
+    solve: (button) =>
+      dialog("Mark as solved", html`<p>Do this after someone has spoken to the customer and put it right. The rating stays in the figures.</p>`, {
+        submit: "Mark solved",
+        onSubmit: async () => {
+          await post(`/api/feedback/${button.dataset.id}/solve`);
+          await refresh();
+        },
+      }),
     "remind-all": () => confirmSendAll({ onDone: () => { shown = null; refresh().catch(() => {}); } }),
     "bulk-delete": () => confirmBulkDelete(root, { onDone: () => { shown = null; refresh().catch(() => {}); } }),
   });
