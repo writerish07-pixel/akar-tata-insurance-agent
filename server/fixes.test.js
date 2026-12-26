@@ -110,7 +110,7 @@ test("a finished visit closes the next day, rolls the due date on, and lets the 
   const { id } = await app.find("MATFIX1");
   const link = await app.link(id);
   const slots = (await app.call("GET", `/api/book/${link}`)).data.slots;
-  assert.equal((await app.call("POST", `/api/book/${link}`, { date: slots.days[0], time: slots.times[0] })).status, 200);
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: slots.days[0], time: "09:30" })).status, 200);
   await app.call("POST", "/api/dev/clock", { now: `${slots.days[0]}T09:40:00+05:30` });
   assert.equal((await app.call("POST", `/api/customers/${id}/arrival`, { arrival: "arrived" })).status, 200);
 
@@ -125,7 +125,7 @@ test("a finished visit closes the next day, rolls the due date on, and lets the 
   assert.equal(after.dueDate, addDaysIso(slots.days[0], 180));
   const again = (await app.call("GET", `/api/book/${link}`)).data;
   assert.equal(again.booking, null);
-  assert.equal((await app.call("POST", `/api/book/${link}`, { date: again.slots.days[2], time: again.slots.times[0] })).status, 200);
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: again.slots.days[2], time: "09:30" })).status, 200);
   const week = (await app.call("GET", `/api/bookings?from=${slots.days[0]}`)).data;
   assert.ok(week.days.find((day) => day.date === slots.days[0]).bookings.some((row) => row.arrival === "arrived"), "the visit stays on the board");
 
@@ -163,7 +163,7 @@ test("an unmarked slot from an earlier day does not lock the customer out", asyn
   const link = await app.link(id);
   const page = (await app.call("GET", `/api/book/${link}`)).data;
   assert.equal(page.booking, null);
-  assert.equal((await app.call("POST", `/api/book/${link}`, { date: page.slots.days[0], time: page.slots.times[0] })).status, 200);
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: page.slots.days[0], time: "09:30" })).status, 200);
 });
 
 for (const TZ of ["UTC", "Asia/Kolkata", "America/New_York"]) {
@@ -308,21 +308,49 @@ test("sample customers never load into, or get a message from, a live install", 
   assert.equal((await hosted.call("GET", "/api/customers")).data.total, 0);
 });
 
+test("a customer can choose any time from 9:30 am to 5:00 pm, and not outside those hours", async (t) => {
+  const app = await desk(t);
+  await app.call("PATCH", "/api/settings", { slotCapacity: "3", weeklyOff: "0", closedDates: "2027-01-26, 2027-03-22" });
+  await app.import([dueRow(1, 3)]);
+  const link = await app.link((await app.find("MATFIX1")).id);
+  const { slots } = (await app.call("GET", `/api/book/${link}`)).data;
+  assert.equal(slots.from, "09:30");
+  assert.equal(slots.until, "17:00");
+  assert.equal(slots.times, undefined);
+  assert.ok(slots.days.every((day) => new Date(`${day}T00:00:00Z`).getUTCDay() !== 0));
+  assert.equal(slots.days.includes("2027-01-26"), false);
+  assert.equal(slots.days.includes("2027-03-22"), false);
+  const holiday = slots.days[0];
+  await app.call("PATCH", "/api/settings", { closedDates: `2027-01-26, 2027-03-22, ${holiday}` });
+  const afterHoliday = (await app.call("GET", `/api/book/${link}`)).data.slots;
+  assert.equal(afterHoliday.days.includes(holiday), false);
+  const day = afterHoliday.days[0];
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: day, time: "10:15" })).status, 200);
+  assert.equal((await app.call("GET", `/api/book/${link}`)).data.booking.time, "10:15");
+  await app.call("POST", `/api/book/${link}/cancel`, {});
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: day, time: "09:00" })).status, 400);
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: day, time: "17:30" })).status, 400);
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: day, time: "09:30" })).status, 200);
+  await app.call("POST", `/api/book/${link}/cancel`, {});
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: day, time: "17:00" })).status, 200);
+});
+
 test("a full slot cannot be booked, and changing or cancelling frees the place", async (t) => {
   const app = await desk(t);
-  await app.call("PATCH", "/api/settings", { slotCapacity: "1", slotTimes: "10:00, 14:00", weeklyOff: "0,6" });
+  await app.call("PATCH", "/api/settings", { slotCapacity: "1", weeklyOff: "0,6" });
   await app.import([dueRow(1, 3), dueRow(2, 3), dueRow(3, 3)]);
   const links = [];
   for (const n of [1, 2, 3]) links.push(await app.link((await app.find(`MATFIX${n}`)).id));
   const { slots } = (await app.call("GET", `/api/book/${links[0]}`)).data;
-  assert.deepEqual(slots.times, ["10:00", "14:00"]);
+  assert.equal(slots.from, "09:30");
+  assert.equal(slots.until, "17:00");
   assert.ok(slots.days.every((day) => ![0, 6].includes(new Date(`${day}T00:00:00Z`).getUTCDay())));
-  const slot = { date: slots.days[0], time: "10:00" };
+  const slot = { date: slots.days[0], time: "10:15" };
   const tries = await Promise.all(links.map((link) => app.call("POST", `/api/book/${link}`, slot)));
   assert.deepEqual(tries.map((row) => row.status).sort(), [200, 409, 409]);
   const winner = links[tries.findIndex((row) => row.status === 200)];
   const other = links.find((link) => link !== winner);
-  assert.ok((await app.call("GET", `/api/book/${other}`)).data.slots.taken.includes(`${slot.date} 10:00`));
+  assert.ok((await app.call("GET", `/api/book/${other}`)).data.slots.taken.includes(`${slot.date} 10:15`));
 
   assert.equal((await app.call("POST", `/api/book/${winner}/change`, { date: slots.days[1], time: "14:00" })).status, 200);
   assert.equal((await app.call("POST", `/api/book/${other}`, slot)).status, 200);
@@ -421,7 +449,7 @@ test("Today lists the work, and a call result moves it on", async (t) => {
   await app.call("POST", `/api/customers/${id[5]}/call`, { result: "stop" });
   const slots = (await app.call("GET", "/api/slots")).data;
   const day = slots.days.find((date) => date > today);
-  const booked = await app.call("POST", `/api/customers/${id[6]}/book`, { date: day, time: slots.times[0], viaCall: true });
+  const booked = await app.call("POST", `/api/customers/${id[6]}/book`, { date: day, time: "09:30", viaCall: true });
   assert.equal(booked.data.booking.status, "confirmed");
   assert.equal(booked.data.confirmationSent, true);
   assert.deepEqual(await calls(), []);
@@ -450,7 +478,7 @@ async function booked(app, chassis, dueDate, mobile = "9876511111") {
   const { id } = await app.find(chassis);
   const link = await app.link(id);
   const { slots } = (await app.call("GET", `/api/book/${link}`)).data;
-  assert.equal((await app.call("POST", `/api/book/${link}`, { date: slots.days[1], time: slots.times[0] })).status, 200);
+  assert.equal((await app.call("POST", `/api/book/${link}`, { date: slots.days[1], time: "09:30" })).status, 200);
   return { id, link };
 }
 

@@ -74,7 +74,7 @@ test("CRM and admin can bulk delete selected customers with the existing cascade
   const slots = (await app.call("GET", `/api/customers/${byChassis.BULK1.id}`, null, { token: app.admin })).data;
   const link = (await app.call("GET", `/api/customers/${byChassis.BULK1.id}/preview`, null, { token: app.admin })).data.token;
   const open = (await app.call("GET", `/api/book/${link}`, null, { token: "" })).data.slots;
-  await app.call("POST", `/api/book/${link}`, { date: open.days[0], time: open.times[0] }, { token: "" });
+  await app.call("POST", `/api/book/${link}`, { date: open.days[0], time: "09:30" }, { token: "" });
   await app.call("POST", `/api/customers/${byChassis.BULK1.id}/remind`, null, { token: app.staff });
   assert.ok(slots);
 
@@ -113,7 +113,7 @@ test("send reminder to all customers uses approved due templates and skips open 
   const booked = (await app.call("GET", "/api/customers?q=ALLBOOK", null, { token: app.admin })).data.rows[0];
   const preview = (await app.call("GET", `/api/customers/${booked.id}/preview`, null, { token: app.admin })).data.token;
   const slots = (await app.call("GET", `/api/book/${preview}`, null, { token: "" })).data.slots;
-  assert.equal((await app.call("POST", `/api/book/${preview}`, { date: slots.days[0], time: slots.times[0] }, { token: "" })).status, 200);
+  assert.equal((await app.call("POST", `/api/book/${preview}`, { date: slots.days[0], time: "09:30" }, { token: "" })).status, 200);
 
   const sent = await app.call("POST", "/api/reminders/all", {}, { token: app.staff });
   assert.equal(sent.status, 200);

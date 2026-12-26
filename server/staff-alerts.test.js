@@ -221,7 +221,7 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     const bookingToken = preview.data.token;
     const slots = await json(base, `/api/book/${bookingToken}`);
     const date = slots.data.slots.days[0];
-    const time = slots.data.slots.times[0];
+    const time = "09:30";
 
     const booked = await json(base, `/api/book/${bookingToken}`, {
       method: "POST",
@@ -393,7 +393,7 @@ test("admin saves team numbers, staff stay blocked, and booking sends staff aler
     assert.equal(reopen.data.booking, null);
     const rebooked = await json(base, `/api/book/${bookingToken}`, {
       method: "POST",
-      body: { date: reopen.data.slots.days[1] || date, time: reopen.data.slots.times[1] || time },
+      body: { date: reopen.data.slots.days[1] || date, time: "11:00" },
     });
     assert.equal(rebooked.response.status, 200);
 
@@ -447,7 +447,7 @@ test("arrived skips the four-hour alert and unanswered arrival stays waiting", a
     const secondPreview = await json(base, `/api/customers/${second.id}/preview`, { token: adminToken });
     const firstSlots = await json(base, `/api/book/${firstPreview.data.token}`);
     const date = firstSlots.data.slots.days[0];
-    const time = firstSlots.data.slots.times[0];
+    const time = "09:30";
     await json(base, `/api/book/${firstPreview.data.token}`, { method: "POST", body: { date, time } });
     await json(base, `/api/book/${secondPreview.data.token}`, {
       method: "POST",
@@ -505,7 +505,7 @@ test("booking still succeeds when no team numbers are saved", async () => {
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",
-      body: { date: slots.data.slots.days[0], time: slots.data.slots.times[0] },
+      body: { date: slots.data.slots.days[0], time: "09:30" },
     });
     assert.equal(booked.response.status, 200);
     assert.equal(alertLog(dbPath).length, 0);
@@ -559,7 +559,7 @@ test("live booking sends service_booking_confirmed to one saved team number", as
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",
-      body: { date: slots.data.slots.days[0], time: slots.data.slots.times[0] },
+      body: { date: slots.data.slots.days[0], time: "09:30" },
     });
     assert.equal(booked.response.status, 200);
 
@@ -613,7 +613,7 @@ test("failed staff booking WhatsApp is recorded and retried", async () => {
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",
-      body: { date: slots.data.slots.days[0], time: slots.data.slots.times[0] },
+      body: { date: slots.data.slots.days[0], time: "09:30" },
     });
     assert.equal(booked.response.status, 200);
 
@@ -701,7 +701,7 @@ test("desk staff book sends service_booking_confirmed to one saved team number",
     const booked = await json(base, `/api/customers/${customer.id}/book`, {
       method: "POST",
       token: adminToken,
-      body: { date: slots.data.slots.days[0], time: slots.data.slots.times[0] },
+      body: { date: slots.data.slots.days[0], time: "09:30" },
     });
     assert.equal(booked.response.status, 200);
 
@@ -759,7 +759,7 @@ test("each booking goes to one CRE, both saved numbers get used, and CRE stats i
       const slots = await json(base, `/api/book/${preview.data.token}`);
       const result = await json(base, `/api/book/${preview.data.token}`, {
         method: "POST",
-        body: { date: slots.data.slots.days[0], time: slots.data.slots.times[index] || slots.data.slots.times[0] },
+        body: { date: slots.data.slots.days[0], time: index ? "11:00" : "09:30" },
       });
       assert.equal(result.response.status, 200);
       const row = await json(base, `/api/customers/${customer.id}`, { token: adminToken });
@@ -862,7 +862,7 @@ test("Could not reach starts a 15-minute desk callback until the slot, then foll
     const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const date = slots.data.slots.days[0];
-    const time = slots.data.slots.times[slots.data.slots.times.length - 1];
+    const time = "15:30";
     const slotAt = new Date(`${date}T${time}:00+05:30`);
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",

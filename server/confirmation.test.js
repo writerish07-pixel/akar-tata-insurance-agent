@@ -113,7 +113,7 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
     const preview = await json(base, `/api/customers/${customer.id}/preview`, { token: adminToken });
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const date = slots.data.slots.days[0];
-    const time = slots.data.slots.times[0];
+    const time = "09:30";
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",
       body: { date, time },
@@ -249,7 +249,7 @@ test("staff send one booking_confirmed_jaipur after Contacted, and CRM Confirm b
     const secondSlots = await json(base, `/api/book/${secondPreview.data.token}`);
     const secondBooked = await json(base, `/api/book/${secondPreview.data.token}`, {
       method: "POST",
-      body: { date: secondSlots.data.slots.days[0], time: secondSlots.data.slots.times[1] || secondSlots.data.slots.times[0] },
+      body: { date: secondSlots.data.slots.days[0], time: "11:00" },
     });
     assert.equal(secondBooked.response.status, 200);
     const secondBookingBefore = bookingRow(dbPath, second.id);
@@ -308,7 +308,7 @@ test("a failed confirmation send stays retryable", async () => {
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",
-      body: { date: slots.data.slots.days[0], time: slots.data.slots.times[0] },
+      body: { date: slots.data.slots.days[0], time: "09:30" },
     });
     assert.equal(booked.response.status, 200);
     const booking = bookingRow(dbPath, customer.id);

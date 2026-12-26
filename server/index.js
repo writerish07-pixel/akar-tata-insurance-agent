@@ -29,7 +29,7 @@ import {
   saveInsightsToken,
   validateDateRange,
 } from "./insights.js";
-import { openSlots, slotProblem, validSlotSetting } from "./slots.js";
+import { clockTime, openSlots, slotProblem, validSlotSetting } from "./slots.js";
 import {
   createUploadKey,
   listUploadKeys,
@@ -1517,7 +1517,7 @@ async function handleApi(req, res, url) {
       }
 
       const date = String(body.date || "");
-      const time = String(body.time || "");
+      const time = clockTime(body.time);
       if (current && current.slot_date === date && current.slot_time === time) {
         send(res, 409, { error: `Already booked for ${date} at ${time}` });
         return;
@@ -2344,7 +2344,6 @@ const REQUIRED_SETTINGS = [
   "reminderWindowDays",
   "serviceIntervalDays",
   "publicBaseUrl",
-  "slotTimes",
   "slotCapacity",
   "reminderFromHour",
   "reminderUntilHour",
@@ -2352,7 +2351,7 @@ const REQUIRED_SETTINGS = [
 const OPTIONAL_SETTINGS = ["weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl"];
 
 function settingsProblem(body) {
-  for (const key of ["slotTimes", "closedDates", "weeklyOff", "slotCapacity"]) {
+  for (const key of ["closedDates", "weeklyOff", "slotCapacity"]) {
     if (body[key] == null || (body[key] === "" && REQUIRED_SETTINGS.includes(key))) continue;
     const problem = validSlotSetting(key, body[key]);
     if (problem) return problem;

@@ -168,9 +168,9 @@ export function mount(root, { arg, user, onCounts }) {
     quick: (button) => insert(button.dataset.text),
     free: (button) => busy(button, async () => {
       const slots = await api("/api/slots");
-      const free = slots.days.flatMap((day) => slots.times.filter((clock) => slots.left[`${day} ${clock}`]).map((clock) => ({ date: day, time: clock }))).slice(0, 3);
-      if (!free.length) throw new Error("No free times are open right now.");
-      insert(`${state.thread.language === "hi" ? "खाली समय" : "Free times"}: ${free.map(slot).join("; ")}.`);
+      if (!slots.days.length) throw new Error("No free times are open right now.");
+      const days = slots.days.slice(0, 3).map((day) => date(day, { weekday: true, short: true })).join(", ");
+      insert(state.thread.language === "hi" ? `खुले दिन: ${days}. सुबह 9:30 से शाम 5:00 तक कोई भी समय चुन सकते हैं।` : `Open days: ${days}. You can choose any time from 9:30 am to 5:00 pm.`);
     }),
     link: (button) => {
       state.includeBooking = !state.includeBooking;

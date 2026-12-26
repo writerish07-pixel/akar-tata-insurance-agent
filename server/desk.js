@@ -1,6 +1,6 @@
 import { addDaysIso, diffDays, parseDate, toIso, todayIso } from "./csv.js";
 import { db, getUserSettings, nowIso, transaction } from "./db.js";
-import { dayClosed, openSlots, slotCounts, slotProblem, slotSettings } from "./slots.js";
+import { clockTime, dayClosed, openSlots, slotCounts, slotProblem, slotSettings } from "./slots.js";
 import { activeBookingFor, appNow, failedTeamAlerts } from "./staff-alerts.js";
 import { slotDateTime } from "./templates.js";
 import { recordVisit } from "./visits.js";
@@ -345,14 +345,17 @@ export function createDesk(app) {
       from,
       to,
       today: todayIso(),
-      times: slots.times,
+      times: [...new Set(rows.map((row) => row.slot_time))].sort(),
+      bookFrom: slots.from,
+      bookUntil: slots.until,
       capacity: slots.capacity,
       days: Array.from({ length: 7 }, (_, i) => {
         const date = addDaysIso(from, i);
+        const times = [...new Set(rows.filter((row) => row.slot_date === date).map((row) => row.slot_time))];
         return {
           date,
           closed: dayClosed(date, slots),
-          left: Object.fromEntries(slots.times.map((time) => [time, Math.max(0, slots.capacity - (used.get(`${date} ${time}`) || 0))])),
+          left: Object.fromEntries(times.map((time) => [time, Math.max(0, slots.capacity - (used.get(`${date} ${time}`) || 0))])),
           bookings: rows
             .filter((row) => row.slot_date === date)
             .map((row) => ({
@@ -634,7 +637,7 @@ export function createDesk(app) {
 
   async function staffBook(customer, user, ownerId, body) {
     const date = String(body.date || "");
-    const time = String(body.time || "");
+    const time = clockTime(body.time);
     const old = currentBooking(customer.id);
     if (old && old.arrival === "arrived") return fail(409, "This customer has already arrived");
     if (old && old.slot_date === date && old.slot_time === time) return fail(409, `Already booked for ${date} at ${time}`);
