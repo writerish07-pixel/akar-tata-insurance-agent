@@ -295,6 +295,7 @@ const defaults = {
   publicBaseUrl: process.env.PUBLIC_BASE_URL || "http://127.0.0.1:3000",
   slotTimes: "09:30,11:00,15:30",
   slotCapacity: "3",
+  dayCapacity: "",
   weeklyOff: "0",
   closedDates: "",
   reminderFromHour: "9",

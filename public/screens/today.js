@@ -34,13 +34,13 @@ function reason(row, queue) {
   return { why: row.booking ? `Booked ${slot(row.booking)}` : due(row), sub: row.booking ? [callState(row.booking), row.booking.assignedName].filter(Boolean).join(", ") : row.dueDate ? date(row.dueDate) : "", act: "open", label: "Open" };
 }
 
-function rowView(row, queue, chosen) {
+function rowView(row, queue, chosen, picks) {
   const { why, sub, act, label, main, tone = "" } = reason(row, queue);
   const button = act === "call"
     ? html`<a class="sec wide" href="${telLink(row.mobile)}" data-do="call" data-id="${row.id}">Call</a>`
     : html`<button type="button" class="${main ? "pri" : "sec"} wide" data-do="${act}" data-id="${row.id}">${label}</button>`;
   return html`<li class="${row.id === chosen ? "on" : ""}">
-    <div>${pickBox(row.id)}</div>
+    <div>${picks ? pickBox(row.id) : ""}</div>
     <div class="who"><button type="button" class="name" data-do="open" data-id="${row.id}">${row.name}</button><br><span class="small soft">${mobile(row.mobile) || "No number"}</span></div>
     <div class="vehicle">${row.model} ${plate(row)}</div>
     <div class="why"><span class="strong ${tone}">${why}</span><span class="small soft">${sub}</span></div>
@@ -93,11 +93,11 @@ export function mount(root, { arg, user, onCounts }) {
         ? html`<p class="empty">Nobody matches “${state.q}”.</p>`
         : html`<p class="empty">Nothing waiting here.</p>`;
     const restorePicks = keepPicks(root);
-    put($("[data-bulk]", root), data.rows.length ? bulkDeleteBar(0) : "");
+    put($("[data-bulk]", root), data.rows.length && user.role === "admin" ? bulkDeleteBar(0) : "");
     put(
       list,
       html`${state.q ? html`<p class="soft">${plural(data.total, "customer")} found</p>` : ""}
-        ${data.rows.length ? html`<ul class="work">${data.rows.map((row) => rowView(row, state.queue, panel.id))}</ul>` : empty}
+        ${data.rows.length ? html`<ul class="work">${data.rows.map((row) => rowView(row, state.queue, panel.id, user.role === "admin"))}</ul>` : empty}
         ${data.total > data.rows.length ? html`<p style="margin-top:14px"><button type="button" class="sec" data-do="more">Show more (${data.total - data.rows.length} left)</button></p>` : ""}`
     );
     restorePicks();

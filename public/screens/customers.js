@@ -57,6 +57,7 @@ export function mount(root, { arg, user }) {
       <section class="section"><h2>Upload customer list</h2><p class="soft">Excel or CSV from the Next Service Type Report. The same chassis is updated. A new row whose mobile already belongs to another customer is rejected, and that existing customer is not overwritten. Blank cells never erase what is saved.</p>
         <div class="row" style="margin-top:12px"><button type="button" class="pri" data-do="upload">Choose file</button><input type="file" hidden accept=".csv,text/csv,.xlsx"><a class="sec" href="/api/import/sample.xlsx" download>Download sample Excel</a></div></section>`
   );
+  const admin = user.role === "admin";
   const list = $("section", root);
   const panel = customerPanel($("aside", root), { admin: user.role === "admin", onChange: refresh, onClose: mark });
 
@@ -72,12 +73,12 @@ export function mount(root, { arg, user }) {
     $("#customer-count", root).textContent = plural(data.counts.all, "customer");
     put($(".chips", root), STATUSES.map(([key, label]) => html`<button type="button" class="chip" data-do="status" data-status="${key}" aria-pressed="${String(state.status === key)}">${label} ${data.counts[key]}</button>`));
     const restorePicks = keepPicks(root);
-    put($("[data-bulk]", root), data.rows.length ? bulkDeleteBar(0) : "");
+    put($("[data-bulk]", root), data.rows.length && admin ? bulkDeleteBar(0) : "");
     put(
       list,
       data.rows.length
-        ? html`<div class="scroll"><table class="table-cards"><thead><tr><th></th><th>Customer</th><th>Car</th><th>Next service</th><th>Now</th></tr></thead><tbody>
-            ${data.rows.map((row) => html`<tr class="${row.id === panel.id ? "on" : ""}"><td>${pickBox(row.id)}</td><th scope="row"><button type="button" class="name" data-do="open" data-id="${row.id}">${row.name}</button><br><span class="small soft" style="font-weight:400">${mobile(row.mobile) || "No number"}</span></th>
+        ? html`<div class="scroll"><table class="table-cards"><thead><tr>${admin ? html`<th></th>` : ""}<th>Customer</th><th>Car</th><th>Next service</th><th>Now</th></tr></thead><tbody>
+            ${data.rows.map((row) => html`<tr class="${row.id === panel.id ? "on" : ""}">${admin ? html`<td>${pickBox(row.id)}</td>` : ""}<th scope="row"><button type="button" class="name" data-do="open" data-id="${row.id}">${row.name}</button><br><span class="small soft" style="font-weight:400">${mobile(row.mobile) || "No number"}</span></th>
               <td>${row.model} ${plate(row)}</td><td>${date(row.dueDate) || "Not known"}<br><span class="small ${row.status === "overdue" ? "urgent strong" : "soft"}">${row.booking || !row.dueDate ? "" : capital(due(row).replace(/^Service /, ""))}</span></td><td>${standing(row)}</td></tr>`)}
             </tbody></table></div>
             ${data.pages > 1 ? html`<div class="row" style="margin-top:14px"><button type="button" class="sec" data-do="page" data-step="-1" ${data.page === 1 ? html`disabled` : ""}>Previous</button><span>Page ${data.page} of ${data.pages}</span><button type="button" class="sec" data-do="page" data-step="1" ${data.page === data.pages ? html`disabled` : ""}>Next</button></div>` : ""}`

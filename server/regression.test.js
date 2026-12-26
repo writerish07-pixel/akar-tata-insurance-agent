@@ -147,3 +147,29 @@ test("the app tells the admin when an update would erase the data", async (t) =>
   assert.match((await storage(without)).warning, /no volume/);
   assert.deepEqual(await storage(on), { warning: "", onVolume: true });
 });
+
+test("cars are limited by the hour and the day, and moving a booking frees its own place", async (t) => {
+  const app = await desk(t);
+  await app.call("PATCH", "/api/settings", { slotCapacity: "2", dayCapacity: "3", weeklyOff: "" });
+  assert.equal((await app.call("PATCH", "/api/settings", { dayCapacity: "0" })).status, 400);
+  await app.upload(...["A", "B", "C", "D"].map((name, i) => `${name},${name},987650000${i},2026-06-01,${addDaysIso(today, 7)}`));
+  const id = (chassis) => app.sql("SELECT id FROM customers WHERE chassis = ?", chassis).id;
+  const slots = async (path = "/api/slots") => (await app.call("GET", path)).data;
+  const [day, next] = (await slots()).days.slice(2);
+  const book = (chassis, date, time) => app.call("POST", `/api/customers/${id(chassis)}/book`, { date, time });
+  assert.equal((await book("A", day, "10:00")).status, 200);
+  assert.equal((await book("B", day, "10:01")).status, 200);
+  assert.equal((await slots()).left[`${day} 10`], 0);
+  const full = await book("C", day, "10:59");
+  assert.equal(full.status, 409);
+  assert.match(full.data.error, /hour is full/);
+  assert.equal((await book("B", day, "10:30")).status, 200, "moving inside a full hour");
+  assert.equal((await book("C", day, "11:00")).status, 200);
+  assert.equal((await slots()).days.includes(day), false);
+  const fullDay = await book("D", day, "15:00");
+  assert.equal(fullDay.status, 409);
+  assert.match(fullDay.data.error, /day is full/);
+  assert.equal((await slots(`/api/slots?customer=${id("C")}`)).days.includes(day), true);
+  assert.equal((await book("C", day, "16:00")).status, 200, "moving inside a full day");
+  assert.equal((await book("D", next, "15:00")).status, 200);
+});

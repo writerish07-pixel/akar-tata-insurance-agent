@@ -1474,7 +1474,7 @@ async function handleApi(req, res, url) {
         mapsUrl: settings.mapsUrl || "",
         pickupOffered: settings.pickupOffered === "1",
         language: customer.language || "",
-        slots: openSlots(customer.owner_id),
+        slots: openSlots(customer.owner_id, { exceptCustomer: customer.id }),
         booking: existing
           ? {
               date: existing.slot_date,
@@ -1532,9 +1532,9 @@ async function handleApi(req, res, url) {
         send(res, 409, { error: `Already booked for ${date} at ${time}` });
         return;
       }
-      const problem = slotProblem(customer.owner_id, date, time);
+      const problem = slotProblem(customer.owner_id, date, time, { exceptCustomer: customer.id });
       if (problem) {
-        send(res, problem.status, { error: problem.error, slots: openSlots(customer.owner_id) });
+        send(res, problem.status, { error: problem.error, slots: openSlots(customer.owner_id, { exceptCustomer: customer.id }) });
         return;
       }
       const transport = settings.pickupOffered === "1" && body.transport === "pickup" ? "pickup" : "drive";
@@ -2358,10 +2358,10 @@ const REQUIRED_SETTINGS = [
   "reminderFromHour",
   "reminderUntilHour",
 ];
-const OPTIONAL_SETTINGS = ["weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl"];
+const OPTIONAL_SETTINGS = ["dayCapacity", "weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl"];
 
 function settingsProblem(body) {
-  for (const key of ["closedDates", "weeklyOff", "slotCapacity"]) {
+  for (const key of ["closedDates", "weeklyOff", "slotCapacity", "dayCapacity"]) {
     if (body[key] == null || (body[key] === "" && REQUIRED_SETTINGS.includes(key))) continue;
     const problem = validSlotSetting(key, body[key]);
     if (problem) return problem;

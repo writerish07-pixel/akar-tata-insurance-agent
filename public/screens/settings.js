@@ -21,7 +21,8 @@ const views = {
     const off = settings.weeklyOff.split(/[\s,]+/).filter(Boolean);
     return html`<form class="form" data-save><div class="fields">
       <p class="full">Customers choose any time from 9:30 am to 5:00 pm. Staff do not list fixed booking times.</p>
-      <label class="field">Cars at each time <input name="slotCapacity" type="number" min="1" max="200" required value="${settings.slotCapacity}"><small>When this many cars are booked for the same chosen time, that time shows as full</small></label>
+      <label class="field">Cars each hour <input name="slotCapacity" type="number" min="1" max="200" required value="${settings.slotCapacity}"><small>When this many cars are booked between, say, 10:00 and 10:59, that hour is full</small></label>
+      <label class="field">Cars in one day <input name="dayCapacity" type="number" min="1" max="2000" value="${settings.dayCapacity}" placeholder="No limit"><small>Optional. When this many cars are booked, that day is not offered</small></label>
       <fieldset class="full" style="border:0;padding:0;margin:0"><legend class="strong">Closed every week on</legend><div class="row">${WEEK.map((day, i) => html`<label class="check"><input type="checkbox" name="off" value="${i}" ${off.includes(String(i)) ? html`checked` : ""}> ${day}</label>`)}</div></fieldset>
       <label class="field full">Holidays <input name="closedDates" value="${settings.closedDates}" placeholder="2027-01-26, 2027-03-22"><small>Year-month-day, with commas between</small></label>
       <label class="check full"><input type="checkbox" name="pickup" ${settings.pickupOffered === "1" ? html`checked` : ""}> Offer to collect the car from home</label>
