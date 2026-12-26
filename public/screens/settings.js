@@ -2,7 +2,7 @@ import { $, actions, addDays, api, busy, dialog, html, mobile, patch, plural, po
 import { uploadFile } from "./customers.js";
 import { editDialog } from "./customer.js";
 
-const TABS = { workshop: "Workshop", booking: "Booking times", reminders: "Reminders", connections: "Connections", uploads: "Uploads", team: "Team numbers", office: "Office PC" };
+const TABS = { workshop: "Workshop", booking: "Booking", reminders: "Reminders", connections: "Connections", uploads: "Uploads", team: "Team numbers", office: "Office PC" };
 const WEEK = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
 const hour = (value) => (value === 24 || value === 0 ? "Midnight" : value === 12 ? "Noon" : `${value % 12} ${value < 12 ? "am" : "pm"}`);
 const hours = (chosen, from, to) => Array.from({ length: to - from + 1 }, (_, i) => from + i).map((value) => html`<option value="${value}" ${String(value) === String(chosen) ? html`selected` : ""}>${hour(value)}</option>`);
@@ -20,8 +20,8 @@ const views = {
   booking: ({ settings }) => {
     const off = settings.weeklyOff.split(/[\s,]+/).filter(Boolean);
     return html`<form class="form" data-save><div class="fields">
-      <label class="field">Booking times <input name="slotTimes" required value="${settings.slotTimes.split(",").join(", ")}"><small>24-hour clock, like 09:30, 11:00, 15:30</small></label>
-      <label class="field">Cars at each time <input name="slotCapacity" type="number" min="1" max="200" required value="${settings.slotCapacity}"><small>When this many are booked, the time shows as full</small></label>
+      <p class="full">Customers choose any time from 9:30 am to 5:00 pm. Staff do not list fixed booking times.</p>
+      <label class="field">Cars at each time <input name="slotCapacity" type="number" min="1" max="200" required value="${settings.slotCapacity}"><small>When this many cars are booked for the same chosen time, that time shows as full</small></label>
       <fieldset class="full" style="border:0;padding:0;margin:0"><legend class="strong">Closed every week on</legend><div class="row">${WEEK.map((day, i) => html`<label class="check"><input type="checkbox" name="off" value="${i}" ${off.includes(String(i)) ? html`checked` : ""}> ${day}</label>`)}</div></fieldset>
       <label class="field full">Holidays <input name="closedDates" value="${settings.closedDates}" placeholder="2027-01-26, 2027-03-22"><small>Year-month-day, with commas between</small></label>
       <label class="check full"><input type="checkbox" name="pickup" ${settings.pickupOffered === "1" ? html`checked` : ""}> Offer to collect the car from home</label>

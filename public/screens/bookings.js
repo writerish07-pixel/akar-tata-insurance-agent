@@ -84,7 +84,7 @@ export function mount(root, { user }) {
       html`<div class="week" style="--days:${days.length};--times:${times.length}">${days.map((day) => {
         const isToday = day.date === week.today;
         return html`<div class="day ${isToday ? "today" : ""} ${day.closed ? "closed" : ""} ${day.date < week.today && state.from === todayIso() && !day.bookings.some((row) => !row.closed) ? "past" : ""}">
-          <header><strong>${date(day.date, { weekday: true, short: true })}</strong>${day.closed ? "Closed" : isToday ? "Today" : plural(day.bookings.length, "car")}</header>
+          <header><strong>${date(day.date, { weekday: true, short: true })}</strong>${day.closed ? "Closed" : isToday ? "Today" : plural(day.bookings.length, "car")}${!day.closed && day.date >= week.today && state.filter === "all" ? html` <button type="button" class="link small" data-do="add" data-day="${day.date}" data-clock="" aria-label="Book ${date(day.date)}">Book</button>` : ""}</header>
           ${times.map((clock) => {
             const rows = day.bookings.filter((row) => row.time === clock);
             const left = day.left[clock];

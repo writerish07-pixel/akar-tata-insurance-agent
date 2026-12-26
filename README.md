@@ -44,15 +44,15 @@ Data is kept in a SQLite database, by default `data/service-desk.sqlite`. On Rai
 - **Send reminders**: one campaign to a whole group, with the number who would get it before sending
 - **Messages** (admin): preview of the reminder for a customer, and which WhatsApp templates are approved
 - **Users** (admin): admin and CRM staff accounts. The last active admin cannot be turned off, demoted or deleted
-- **Settings** (admin): Workshop, Booking times, Reminders, Connections, Uploads, Team numbers, Office PC
-- **Customer booking page**: `/book/<token>`, in Hindi or English. The customer picks a free time and can change or cancel it from the same link
+- **Settings** (admin): Workshop, Booking, Reminders, Connections, Uploads, Team numbers, Office PC
+- **Customer booking page**: `/book/<token>`, in Hindi or English. The customer picks an open day and any time from 9:30 am to 5:00 pm, and can change or cancel it from the same link
 
 The desk also works on a phone. Who can open what: [`CRM-ACCESS.md`](CRM-ACCESS.md).
 
 ### Rules worth knowing
 
 - All times are India time. Automatic reminders go out between 9 am and 8 pm (**Settings → Reminders**).
-- Each booking time takes 3 cars and Sunday is closed until changed in **Settings → Booking times**.
+- Customers choose any time from 9:30 am to 5:00 pm. Each chosen time takes 3 cars, and Sunday is closed, until those are changed in **Settings → Booking**.
 - A visit marked **Arrived** is closed the next day. The next service is then counted from that visit.
 - A customer who replies STOP gets no more reminders, booking confirmations or 2-hour messages until they reply START or staff turn them back on.
 - A visit nobody marks is closed two days after the booked day, and reminders start again. It stays on the call list as "Did they come?" and can still be marked.

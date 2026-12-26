@@ -132,7 +132,7 @@ test("admin dashboard shows reminder, confirmation, 2-hour, and read-only bookin
     const preview = await json(base, `/api/customers/${dueSoon.id}/preview`, { token: adminToken });
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const date = slots.data.slots.days[0];
-    const time = slots.data.slots.times[0];
+    const time = "09:30";
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",
       body: { date, time },
@@ -287,7 +287,7 @@ test("admin dashboard shows contact, staff alerts, team numbers, and follow-up r
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",
-      body: { date: slots.data.slots.days[0], time: slots.data.slots.times[0] },
+      body: { date: slots.data.slots.days[0], time: "09:30" },
     });
     assert.equal(booked.response.status, 200);
 

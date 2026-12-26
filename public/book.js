@@ -4,7 +4,7 @@ const token = location.pathname.split("/").filter(Boolean).pop();
 const TEXT = {
   en: {
     other: "हिन्दी", title: "Book your service", change: "Change your booking", hello: "Hello", day: "Which day?", time: "What time?", full: "Full",
-    left: (n) => (n === 1 ? "1 place left" : `${n} places left`), car: "How will the car come?", drive: "I will bring it", pickup: "Collect it from home",
+    left: (n) => (n === 1 ? "1 place left" : `${n} places left`), hours: "Any time from 9:30 am to 5:00 pm", outside: "Choose a time from 9:30 am to 5:00 pm", car: "How will the car come?", drive: "I will bring it", pickup: "Collect it from home",
     book: "Book service", save: "Change booking", keep: "Keep the old time", booked: "Your service is booked", confirmed: "Your service is confirmed",
     call: "The workshop may call you to confirm.", soon: "We will see you at the workshop.", move: "Change the time", cancel: "Cancel booking", sure: "Cancel your booking?",
     sureText: "Your place will be given to someone else. You can book again with the same link.", yes: "Yes, cancel", cancelled: "Your booking is cancelled. You can choose a new time below.",
@@ -12,7 +12,7 @@ const TEXT = {
   },
   hi: {
     other: "English", title: "सर्विस बुक करें", change: "समय बदलें", hello: "नमस्ते", day: "किस दिन?", time: "किस समय?", full: "भर गया",
-    left: (n) => `${n} जगह बाकी`, car: "गाड़ी कैसे आएगी?", drive: "मैं खुद लाऊँगा/लाऊँगी", pickup: "घर से ले जाएँ",
+    left: (n) => `${n} जगह बाकी`, hours: "सुबह 9:30 से शाम 5:00 तक कोई भी समय", outside: "सुबह 9:30 से शाम 5:00 तक का समय चुनें", car: "गाड़ी कैसे आएगी?", drive: "मैं खुद लाऊँगा/लाऊँगी", pickup: "घर से ले जाएँ",
     book: "सर्विस बुक करें", save: "समय बदलें", keep: "पुराना समय रखें", booked: "आपकी सर्विस बुक हो गई है", confirmed: "आपकी सर्विस पक्की हो गई है",
     call: "पक्का करने के लिए वर्कशॉप आपको कॉल कर सकती है।", soon: "वर्कशॉप पर मिलते हैं।", move: "समय बदलें", cancel: "बुकिंग रद्द करें", sure: "बुकिंग रद्द करें?",
     sureText: "आपकी जगह किसी और को मिल जाएगी। आप इसी लिंक से फिर बुक कर सकते हैं।", yes: "हाँ, रद्द करें", cancelled: "आपकी बुकिंग रद्द हो गई है। नीचे नया समय चुन सकते हैं।",
@@ -42,21 +42,50 @@ function doneView(t, booking) {
     ${booking.canChange ? html`<div class="two"><button type="button" class="sec" data-do="move">${t.move}</button><button type="button" class="sec warn" data-do="cancel">${t.cancel}</button></div>` : ""}`;
 }
 
+function chosenTime(value) {
+  return String(value || "").slice(0, 5);
+}
+
+function inHours(slots, time) {
+  const chosen = chosenTime(time);
+  return Boolean(chosen && chosen >= slots.from && chosen <= slots.until);
+}
+
+function placesLeft(slots, day, time) {
+  const key = `${day} ${chosenTime(time)}`;
+  return slots.left[key] == null ? slots.capacity : slots.left[key];
+}
+
+function timeChoice(t, slots) {
+  const time = chosenTime(state.time);
+  const left = time && inHours(slots, time) ? placesLeft(slots, state.day, time) : 0;
+  return {
+    time,
+    ready: Boolean(time && inHours(slots, time) && left),
+    note: !time ? t.hours : !inHours(slots, time) ? t.outside : left ? t.left(left) : t.full,
+  };
+}
+
+function refreshTime(t) {
+  const choice = timeChoice(t, state.data.slots);
+  const field = $('[name="time"]', root);
+  const note = field?.parentElement?.querySelector("small");
+  const button = $('[type="submit"]', root);
+  if (note) note.textContent = choice.note;
+  if (button) button.disabled = !choice.ready;
+}
+
 function formView(t) {
   const { slots, pickupOffered } = state.data;
-  const free = (day) => slots.times.some((time) => slots.left[`${day} ${time}`]);
-  if (!slots.days.some(free)) return html`<p>${t.none}</p>${help(t)}`;
-  if (!slots.days.includes(state.day) || !free(state.day)) state.day = slots.days.find(free);
-  if (!slots.left[`${state.day} ${state.time}`]) state.time = "";
+  if (!slots.days.length) return html`<p>${t.none}</p>${help(t)}`;
+  if (!slots.days.includes(state.day)) state.day = slots.days[0];
+  const { time, ready, note } = timeChoice(t, slots);
   return html`${state.message ? html`<p class="memo" role="status">${state.message}</p>` : ""}
     <form style="display:grid;gap:20px">
-      <fieldset class="pick"><legend>${t.day}</legend>${slots.days.map((day) => html`<label><small>${format(day, { weekday: "short" })}</small>${format(day, { day: "numeric", month: "short" })}<input type="radio" name="day" value="${day}" ${day === state.day ? html`checked` : ""} ${free(day) ? "" : html`disabled`}></label>`)}</fieldset>
-      <fieldset class="options"><legend>${t.time}</legend>${slots.times.map((time) => {
-        const left = slots.left[`${state.day} ${time}`];
-        return html`<label>${clock(time)}<span>${left ? t.left(left) : t.full}</span><input type="radio" name="time" value="${time}" ${time === state.time ? html`checked` : ""} ${left ? "" : html`disabled`}></label>`;
-      })}</fieldset>
+      <fieldset class="pick"><legend>${t.day}</legend>${slots.days.map((day) => html`<label><small>${format(day, { weekday: "short" })}</small>${format(day, { day: "numeric", month: "short" })}<input type="radio" name="day" value="${day}" ${day === state.day ? html`checked` : ""}></label>`)}</fieldset>
+      <label class="field">${t.time}<input type="time" name="time" min="${slots.from}" max="${slots.until}" step="60" value="${time}" required><small>${note}</small></label>
       ${pickupOffered ? html`<fieldset class="options"><legend>${t.car}</legend>${["drive", "pickup"].map((way) => html`<label>${t[way]}<input type="radio" name="transport" value="${way}" ${way === state.transport ? html`checked` : ""}></label>`)}</fieldset>` : ""}
-      <button type="submit" class="pri wide" ${state.time ? "" : html`disabled`}>${state.changing ? t.save : t.book}</button>
+      <button type="submit" class="pri wide" ${ready ? "" : html`disabled`}>${state.changing ? t.save : t.book}</button>
       ${state.changing ? html`<button type="button" class="sec wide" data-do="keep">${t.keep}</button>` : ""}
     </form>${help(t)}`;
 }
@@ -112,7 +141,15 @@ actions(root, {
     $("[data-close]", box).textContent = t.back;
   },
 });
+function rememberTime(event) {
+  if (event.target.name !== "time") return false;
+  state.time = chosenTime(event.target.value);
+  refreshTime(TEXT[state.lang]);
+  return true;
+}
+root.addEventListener("input", rememberTime);
 root.addEventListener("change", (event) => {
+  if (rememberTime(event)) return;
   const { name, value } = event.target;
   state[name] = value;
   draw(`[name="${name}"][value="${value}"]`);

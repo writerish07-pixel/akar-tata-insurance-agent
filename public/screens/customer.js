@@ -1,6 +1,6 @@
 // Everything staff do with one customer: the side panel and its dialogs.
 import {
-  $, actions, addDays, api, busy, callWhen, capital, date, dialog, due, html, mobile, nearDate, passed, patch, plate, post, put, sendStatus,
+  $, actions, addDays, api, busy, callWhen, capital, date, dialog, due, html, mobile, nearDate, patch, plate, post, put, sendStatus,
   slot, stampDate, stampTime, telLink, templateLabel, time, toast, todayIso,
 } from "../ui.js";
 
@@ -44,31 +44,21 @@ export async function bookDialog(id, name, { viaCall = false, moving = false, da
     toast("No booking days are open. An admin can change them in Settings.", true);
     return;
   }
-  const open = (iso) => slots.times.some((item) => slots.left[`${iso} ${item}`]);
-  const first = slots.days.includes(day) && open(day) ? day : slots.days.find(open);
-  const times = (iso) =>
-    html`<legend>Time</legend>
-      ${slots.times.map((item) => {
-        const left = slots.left[`${iso} ${item}`];
-        return html`<label>${time(item)}<small>${left ? `${left} left` : passed({ date: iso, time: item }) ? "Passed" : "Full"}</small><input type="radio" name="time" value="${item}" required ${left ? "" : html`disabled`} ${left && item === clock ? html`checked` : ""}></label>`;
-      })}`;
+  const first = slots.days.includes(day) ? day : slots.days[0];
+  const start = clock && clock >= slots.from && clock <= slots.until ? clock : "";
   dialog(
     `${moving ? "Move" : "Book"} ${name}`,
     html`<fieldset class="pick"><legend>Day</legend>
         ${slots.days.map((iso) => {
           const [weekday, ...rest] = date(iso, { weekday: true, short: true }).split(/,? /);
-          return html`<label><small>${weekday}</small>${rest.slice(0, 2).join(" ")}<input type="radio" name="date" value="${iso}" required ${open(iso) ? "" : html`disabled`} ${iso === first ? html`checked` : ""}></label>`;
+          return html`<label><small>${weekday}</small>${rest.slice(0, 2).join(" ")}<input type="radio" name="date" value="${iso}" required ${iso === first ? html`checked` : ""}></label>`;
         })}
       </fieldset>
-      <fieldset class="pick" data-times>${times(first)}</fieldset>
+      <label class="field">Time <input name="time" type="time" min="${slots.from}" max="${slots.until}" step="60" value="${start}" required><small>Any time from 9:30 am to 5:00 pm. When ${slots.capacity} cars already have that same time, it is full.</small></label>
       ${slots.pickupOffered ? html`<label class="check"><input type="checkbox" name="transport" value="pickup"> Collect the car from home</label>` : ""}
       <p class="help">The booking is confirmed at once and the customer gets the confirmation WhatsApp.</p>`,
     {
       submit: moving ? "Move booking" : "Book",
-      onOpen: (form) =>
-        form.addEventListener("change", (event) => {
-          if (event.target.name === "date") put($("[data-times]", form), times(event.target.value));
-        }),
       onSubmit: async (values) => {
         const result = await post(`/api/customers/${id}/book`, { ...values, viaCall });
         toast(

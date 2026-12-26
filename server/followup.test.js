@@ -137,7 +137,7 @@ test("due templates match Meta names, booking stops later reminders, and the 2-h
     const preview = await json(base, `/api/customers/${bookedCustomer.id}/preview`, { token: adminToken });
     const slots = await json(base, `/api/book/${preview.data.token}`);
     const date = slots.data.slots.days[0];
-    const time = slots.data.slots.times[0];
+    const time = "09:30";
     const booked = await json(base, `/api/book/${preview.data.token}`, {
       method: "POST",
       body: { date, time },

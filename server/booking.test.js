@@ -100,7 +100,7 @@ test("staff confirm a booking, record a local confirmation, and mark arrival", a
     const slots = await json(base, `/api/book/${bookingToken}`);
     assert.equal(slots.response.status, 200);
     const date = slots.data.slots.days[0];
-    const time = slots.data.slots.times[0];
+    const time = "09:30";
 
     const booked = await json(base, `/api/book/${bookingToken}`, {
       method: "POST",
