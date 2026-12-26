@@ -55,7 +55,7 @@ const views = {
   },
 
   uploads: ({ sampleCustomers, connections }) => html`<div class="form">
-      <section><h2>Customer list</h2><p class="soft">Excel or CSV from the Next Service Type Report. Customers already here are updated.</p><div class="row" style="margin-top:12px"><button type="button" class="pri" data-do="upload">Choose file</button><input type="file" hidden accept=".csv,text/csv,.xlsx"><a class="sec" href="/api/import/sample.xlsx" download>Download sample Excel</a><button type="button" class="sec" data-do="add">Add one customer</button></div></section>
+      <section><h2>Customer list</h2><p class="soft">Excel or CSV from the Next Service Type Report. The same chassis is updated. A new row whose mobile already belongs to another customer is rejected, and that existing customer is not overwritten.</p><div class="row" style="margin-top:12px"><button type="button" class="pri" data-do="upload">Choose file</button><input type="file" hidden accept=".csv,text/csv,.xlsx"><a class="sec" href="/api/import/sample.xlsx" download>Download sample Excel</a><button type="button" class="sec" data-do="add">Add one customer</button></div></section>
       <section><h2>Sample customers</h2><p class="soft">${sampleCustomers ? `${plural(sampleCustomers, "made-up customer")} in the list. They never get a real WhatsApp.` : "Made-up customers for trying the app out."}</p><div class="row" style="margin-top:12px">${sampleCustomers ? html`<button type="button" class="sec warn" data-do="unsample">Remove sample customers</button>` : connections.whatsapp.live ? html`<p>Not available while WhatsApp is connected.</p>` : html`<button type="button" class="sec" data-do="sample">Load sample customers</button>`}</div></section></div>`,
 
   team: ({ staffAlertSends }, extra) => html`<div class="form"><section><h2>Team WhatsApp numbers</h2><p class="soft">Each booking is given to one saved number, chosen at random among the numbers with the fewest bookings, so every saved number is used. The same booking alert is not sent to every number. That CRE gets the booking, arrival and no-show WhatsApps, with a link to mark them. They do not need a login.</p>
@@ -133,7 +133,8 @@ export function mount(root, { arg }) {
       await refresh();
       const line = $("[data-sync]", body);
       line.className = result.fallback ? "error" : "strong";
-      line.textContent = result.fallback ? result.message : `${plural(result.imported, "customer")} fetched.`;
+      const rejected = result.rejectedMobiles || [];
+      line.textContent = result.fallback ? result.message : `${plural(result.imported, "customer")} fetched.${rejected.length ? ` Rejected duplicate mobiles: ${rejected.join(", ")}.` : ""}`;
     }),
     upload: () => $('input[type="file"]', body).click(),
     add: () => editDialog(null),

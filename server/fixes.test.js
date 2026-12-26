@@ -390,7 +390,7 @@ test("every admin works on the same customers", async (t) => {
 test("STOP ends reminders for that phone, and a failed or late reply says so", async (t) => {
   const mock = await botspace(t);
   const app = await desk(t, mock.env);
-  await app.import([dueRow(1, 3), dueRow(2, -2, "9876501101")]);
+  await app.import([dueRow(1, 3), dueRow(2, -2)]);
   const first = await app.find("MATFIX1");
   const second = await app.find("MATFIX2");
   assert.equal((await app.call("POST", `/api/threads/${first.id}/reply`, { text: "Hello" })).status, 409, "24-hour window is closed");
@@ -402,9 +402,8 @@ test("STOP ends reminders for that phone, and a failed or late reply says so", a
   assert.equal(reply.status, 502);
   assert.match(reply.data.error, /was not sent/);
   await say("in-2", "STOP");
-  for (const row of [first, second]) {
-    assert.equal((await app.call("POST", `/api/customers/${row.id}/remind`)).data.result.reason, "opted-out");
-  }
+  assert.equal((await app.call("POST", `/api/customers/${first.id}/remind`)).data.result.reason, "opted-out");
+  assert.equal((await app.call("POST", `/api/customers/${second.id}/remind`)).data.result.reason === "opted-out", false);
 });
 
 test("Today lists the work, and a call result moves it on", async (t) => {
@@ -544,6 +543,7 @@ test("STOP also ends booking messages", async (t) => {
 
 test("a missed reminder day is caught up the next day, once", async (t) => {
   const app = await desk(t);
+  await app.call("DELETE", "/api/import/sample");
   await app.import([
     `MIS6,,Missed Six,9876533331,Nexon,,${at(6)}`,
     `MIS2,,Missed Two,9876533332,Nexon,,${at(2)}`,

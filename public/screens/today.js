@@ -1,4 +1,5 @@
 import { $, actions, ago, api, busy, callState, date, debounce, due, html, mobile, nearDate, plate, plural, put, slot, stampDate, telLink, templateLabel, time, todayIso } from "../ui.js";
+import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, confirmSendAll, pickBox } from "./bulk.js";
 import { confirmBooking, customerPanel, editDialog, markArrival, panelHint, problemDialog } from "./customer.js";
 
 const QUEUES = [
@@ -39,6 +40,7 @@ function rowView(row, queue, chosen) {
     ? html`<a class="sec wide" href="${telLink(row.mobile)}" data-do="call" data-id="${row.id}">Call</a>`
     : html`<button type="button" class="${main ? "pri" : "sec"} wide" data-do="${act}" data-id="${row.id}">${label}</button>`;
   return html`<li class="${row.id === chosen ? "on" : ""}">
+    <div>${pickBox(row.id)}</div>
     <div class="who"><button type="button" class="name" data-do="open" data-id="${row.id}">${row.name}</button><br><span class="small soft">${mobile(row.mobile) || "No number"}</span></div>
     <div class="vehicle">${row.model} ${plate(row)}</div>
     <div class="why"><span class="strong ${tone}">${why}</span><span class="small soft">${sub}</span></div>
@@ -53,10 +55,12 @@ export function mount(root, { arg, user, onCounts }) {
     html`<div class="head">
         <div><h1 id="today-title">Today</h1><p>${date(todayIso(), { weekday: true })}. Most urgent first.</p></div>
         <div class="row"><label><span class="sr">Search all customers</span><input class="search" type="search" placeholder="Name, mobile or number plate"></label>
+        <button type="button" class="sec" data-do="remind-all">Send reminder to all customers</button>
         <button type="button" class="pri" data-do="add">Add customer</button></div>
       </div>
       <div class="queues" role="group" aria-label="Work lists"></div>
       <div data-team></div>
+      <div data-bulk></div>
       <div class="split"><section aria-label="Work list" aria-live="polite"><p class="loading">Loading…</p></section><aside class="panel idle" aria-label="Chosen customer">${panelHint}</aside></div>`
   );
   const list = $("section", root);
@@ -88,6 +92,7 @@ export function mount(root, { arg, user, onCounts }) {
       : state.q
         ? html`<p class="empty">Nobody matches “${state.q}”.</p>`
         : html`<p class="empty">Nothing waiting here.</p>`;
+    put($("[data-bulk]", root), data.rows.length ? bulkDeleteBar(0) : "");
     put(
       list,
       html`${state.q ? html`<p class="soft">${plural(data.total, "customer")} found</p>` : ""}
@@ -126,6 +131,8 @@ export function mount(root, { arg, user, onCounts }) {
       busy(null, refresh);
     },
     add: () => editDialog(null, { onDone: reload }),
+    "remind-all": () => confirmSendAll({ onDone: reload }),
+    "bulk-delete": () => confirmBulkDelete(root, { onDone: reload }),
     reply: (button) => (location.hash = `#chats/${button.dataset.id}`),
     confirm: quick(confirmBooking),
     arrived: quick((id) => markArrival(id, "arrived")),
@@ -133,6 +140,7 @@ export function mount(root, { arg, user, onCounts }) {
     call: open,
     problem: (button) => problemDialog(find(button), reload),
   });
+  bindBulkPicks(root);
   $(".search", root).addEventListener("input", debounce((event) => {
     state.q = event.target.value.trim();
     state.page = 1;

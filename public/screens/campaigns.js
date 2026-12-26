@@ -1,4 +1,5 @@
 import { $, actions, api, busy, dialog, html, plural, post, put, stampDate, stampTime, toast } from "../ui.js";
+import { confirmSendAll } from "./bulk.js";
 
 const AUDIENCE = { due: "Due soon", overdue: "Overdue", all: "Due soon and overdue" };
 const REASONS = {
@@ -17,7 +18,7 @@ const skippedList = (skipped) => Object.entries(skipped).map(([reason, count]) =
 
 export function mount(root, { user }) {
   let data = null;
-  put(root, html`<div class="head"><div><h1>Send reminders</h1><p>One WhatsApp reminder, with a booking link, to a whole group.</p></div><button type="button" class="pri" data-do="new">New campaign</button></div><div data-body><p class="loading">Loading…</p></div>`);
+  put(root, html`<div class="head"><div><h1>Send reminders</h1><p>One WhatsApp reminder, with a booking link, to a whole group.</p></div><div class="row"><button type="button" class="sec" data-do="remind-all">Send reminder to all customers</button><button type="button" class="pri" data-do="new">New campaign</button></div></div><div data-body><p class="loading">Loading…</p></div>`);
   const body = $("[data-body]", root);
 
   function groupView(key) {
@@ -46,6 +47,7 @@ export function mount(root, { user }) {
   }
 
   actions(root, {
+    "remind-all": () => confirmSendAll({ live: data?.whatsapp?.live, onDone: () => refresh().catch(() => {}) }),
     new: () =>
       dialog("New campaign", html`<label class="field">Name <input name="name" required maxlength="80" value="Service reminder"></label><label class="field">Who gets it <select name="audience">${Object.entries(AUDIENCE).map(([key, label]) => html`<option value="${key}">${label}</option>`)}</select></label>`, {
         submit: "Create",

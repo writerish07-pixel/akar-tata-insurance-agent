@@ -111,7 +111,8 @@ main { padding: 26px 30px 40px; max-width: 1500px; width: 100%; }
 
 /* List with a detail panel */
 .split { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 30px; margin-top: 20px; align-items: start; }
-.work > li { display: grid; grid-template-columns: 1.15fr 1fr 1.25fr auto; gap: 14px; align-items: center; padding: 12px 10px; border-bottom: 1px solid var(--line); }
+.work > li { display: grid; grid-template-columns: auto 1.15fr 1fr 1.25fr auto; gap: 14px; align-items: center; padding: 12px 10px; border-bottom: 1px solid var(--line); }
+.bulk-bar { display: flex; flex-wrap: wrap; gap: 12px 16px; align-items: center; margin: 14px 0 0; }
 .work > li.on { background: var(--picked); }
 .work > li > :last-child { min-width: 148px; }
 .why span { display: block; }
@@ -241,8 +242,8 @@ dialog .row { justify-content: flex-end; }
 @media (max-width: 1240px) {
   .chat { grid-template-columns: 280px minmax(0, 1fr); }
   .chat-side { display: none; }
-  .work > li { grid-template-columns: 1.1fr 1.2fr auto; }
-  .work > li > .vehicle { grid-column: 1; grid-row: 2; }
+  .work > li { grid-template-columns: auto 1.1fr 1.2fr auto; }
+  .work > li > .vehicle { grid-column: 2; grid-row: 2; }
   .work > li > .who { grid-row: 1; }
   .work > li > .why, .work > li > :last-child { grid-row: 1 / span 2; }
 }

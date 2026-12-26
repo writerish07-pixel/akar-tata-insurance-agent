@@ -30,8 +30,8 @@ Old addresses (`#admin`, `#crm`, `#inbox`, `#customer`) open the matching new sc
 - Send the confirmation WhatsApp after the team has marked the call
 - See a Could not reach callback on Today, Bookings, Chats and Customers
 - See CRE stats: assigned, connected, confirmed, showed up, the other CRE outcomes, and turnaround
-- Send one reminder or a campaign
-- Upload Excel or CSV, download the sample, add, edit and delete customers
+- Send one reminder, a campaign, or a reminder to all customers
+- Upload Excel or CSV, download the sample, add, edit and delete customers, including bulk delete after confirmation
 
 ## Only admins can
 

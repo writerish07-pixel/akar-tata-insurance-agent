@@ -663,6 +663,11 @@ export function createDesk(app) {
       if (digits.length < 10) return fail(400, "A 10-digit mobile number is required");
       next.mobile = digits.slice(-10);
       if (next.mobile !== customer.mobile) next.mobile_bad = 0;
+      const taken = db
+        .prepare("SELECT id, mobile FROM customers WHERE owner_id = ? AND id != ? AND mobile != ''")
+        .all(customer.owner_id, customer.id)
+        .find((row) => String(row.mobile).replace(/\D/g, "").slice(-10) === next.mobile);
+      if (taken) return fail(409, `Mobile ${next.mobile} is already stored. The existing customer was not changed.`);
     }
     if (body.model != null) next.model = String(body.model).trim();
     if (body.registration != null) next.registration = String(body.registration).trim().toUpperCase();
@@ -698,13 +703,26 @@ export function createDesk(app) {
   function matches(method, pathname) {
     const customer = pathname.match(CUSTOMER);
     return Boolean(
-      (customer && ((method === "PATCH" || method === "DELETE") ? !customer[2] : method === "POST" && customer[2])) ||
+      (method === "POST" && pathname === "/api/customers/bulk-delete") ||
+        (customer && ((method === "PATCH" || method === "DELETE") ? !customer[2] : method === "POST" && customer[2])) ||
         (method === "POST" && THREAD.test(pathname))
     );
   }
 
   async function handle({ method, url, user, body, ownerId }) {
     const { pathname, searchParams } = url;
+    if (method === "POST" && pathname === "/api/customers/bulk-delete") {
+      const ids = Array.isArray(body.ids) ? [...new Set(body.ids.map(Number).filter((id) => Number.isInteger(id) && id > 0))] : [];
+      if (!ids.length) return fail(400, "Select at least one customer");
+      let deleted = 0;
+      for (const id of ids) {
+        const customer = db.prepare("SELECT id FROM customers WHERE id = ? AND owner_id = ?").get(id, ownerId);
+        if (!customer) continue;
+        deleteCustomer(customer.id);
+        deleted += 1;
+      }
+      return { body: { ok: true, deleted } };
+    }
     if (method === "GET") {
       if (pathname === "/api/today") return { body: today(ownerId, searchParams) };
       if (pathname === "/api/counts") return { body: { counts: counts(scan(ownerId)), whatsapp: whatsappStatus() } };

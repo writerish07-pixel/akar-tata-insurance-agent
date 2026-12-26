@@ -62,6 +62,9 @@ The desk also works on a phone. Who can open what: [`CRM-ACCESS.md`](CRM-ACCESS.
 - Team links stop working 30 days after the booked day. A customer booking link works for at least six months after it was sent.
 - A failed reminder is tried again a few times, then listed under **Messages that failed**.
 - Customers who are due soon but not at 7, 3, 1 or 0 days can only be reached by a campaign if an approved template is named in **Settings → Reminders**.
+- Admin Dashboard, CRM Today and Customers can select several customers and delete them after confirmation. The same cascade as deleting one customer is used.
+- **Send reminder to all customers** uses only `service_due_7_day`, `service_due_3_days`, `service_due_1_day` and `service_due_today`. A customer with an open booking is skipped. The result shows how many were sent, skipped and failed.
+- A mobile number is stored once, after the same 10-digit normalisation the desk already uses. A new record with a mobile that is already stored is rejected, and the existing customer is not overwritten. Upload keeps the good rows and lists the rejected mobiles.
 
 ### Protect the WhatsApp callback
 
