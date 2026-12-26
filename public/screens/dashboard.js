@@ -1,5 +1,6 @@
 // Admin dashboard: what the reminders brought in, what is broken, and who did what.
 import { $, actions, api, busy, date, html, mobile, number, plural, put, sendStatus, stampDate, stampTime, templateLabel } from "../ui.js";
+import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, confirmSendAll, pickBox } from "./bulk.js";
 
 const percent = (part, whole) => (whole ? `${Math.round((part / whole) * 100)}%` : "0%");
 
@@ -52,15 +53,15 @@ export function mount(root) {
   let shown = null;
   put(
     root,
-    html`<div class="head"><div><h1>Dashboard</h1><p>How reminders, bookings and visits are going.</p></div><div class="chips" role="group" aria-label="Period">${[7, 30, 90].map((count) => html`<button type="button" class="chip" data-do="days" data-days="${count}" aria-pressed="${String(count === days)}">${count} days</button>`)}</div></div><div data-body><p class="loading">Loading…</p></div><div id="tip" hidden></div>`
+    html`<div class="head"><div><h1>Dashboard</h1><p>How reminders, bookings and visits are going.</p></div><div class="row"><button type="button" class="sec" data-do="remind-all">Send reminder to all customers</button><div class="chips" role="group" aria-label="Period">${[7, 30, 90].map((count) => html`<button type="button" class="chip" data-do="days" data-days="${count}" aria-pressed="${String(count === days)}">${count} days</button>`)}</div></div></div><div data-body><p class="loading">Loading…</p></div><div id="tip" hidden></div>`
   );
   const body = $("[data-body]", root);
 
   async function refresh() {
-    const [report, overview] = await Promise.all([api(`/api/reports?days=${days}`), api("/api/overview")]);
+    const [report, overview, customers] = await Promise.all([api(`/api/reports?days=${days}`), api("/api/overview"), api("/api/customers?status=all&page=1")]);
     if (report.days !== days) return;
     // Redrawing closes open tables, so leave the page alone when nothing changed.
-    const key = JSON.stringify([report, overview]);
+    const key = JSON.stringify([report, overview, customers.rows.map((row) => row.id)]);
     if (key === shown) return;
     shown = key;
     const { now, reminders, visits } = report;
@@ -103,6 +104,13 @@ export function mount(root) {
       <section class="section steps">
         <div><h2>Latest to customers</h2>${log(overview.reminderSends, (row) => row.name)}</div>
         <div><h2>Latest to the team</h2>${log(overview.staffAlertSends, (row) => `${row.teamName || mobile(row.mobile)}, about ${row.name}`)}</div>
+      </section>
+      <section class="section" aria-label="Customers">
+        <h2>Customers</h2>
+        <p class="soft">Select customers to delete. The same cascade as deleting one customer is used.</p>
+        ${customers.rows.length ? html`${bulkDeleteBar(0)}<div class="scroll"><table class="table-cards"><thead><tr><th></th><th>Customer</th><th>Mobile</th><th>Car</th></tr></thead><tbody>
+          ${customers.rows.map((row) => html`<tr><td>${pickBox(row.id)}</td><th scope="row">${row.name}</th><td>${mobile(row.mobile) || "No number"}</td><td>${row.model || ""}</td></tr>`)}
+        </tbody></table></div>${customers.pages > 1 ? html`<p class="soft" style="margin-top:10px"><a href="#customers">Open the full customer list</a> to select customers on later pages.</p>` : ""}` : html`<p class="empty">There are no customers yet.</p>`}
       </section>`
     );
   }
@@ -118,7 +126,10 @@ export function mount(root) {
       root.querySelectorAll("[data-days]").forEach((item) => item.setAttribute("aria-pressed", String(item === button)));
       busy(null, refresh);
     },
+    "remind-all": () => confirmSendAll({ onDone: () => { shown = null; refresh().catch(() => {}); } }),
+    "bulk-delete": () => confirmBulkDelete(root, { onDone: () => { shown = null; refresh().catch(() => {}); } }),
   });
+  bindBulkPicks(root);
   const tip = $("#tip", root);
   root.addEventListener("pointermove", (event) => {
     const target = event.target.closest?.("[data-tip]");

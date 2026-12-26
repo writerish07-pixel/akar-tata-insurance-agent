@@ -1,4 +1,5 @@
 import { $, actions, api, busy, callState, capital, date, debounce, due, html, mobile, plate, plural, put, slot, toast } from "../ui.js";
+import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, pickBox, uploadSummary } from "./bulk.js";
 import { customerPanel, editDialog, panelHint } from "./customer.js";
 
 const STATUSES = [
@@ -25,8 +26,7 @@ export async function uploadFile(input) {
     },
     raw: await file.arrayBuffer(),
   });
-  const skipped = Array.isArray(result.skipped) ? result.skipped.length : Number(result.skipped || 0);
-  toast(`${plural(result.imported, "customer")} saved from ${file.name}.${skipped ? ` ${plural(skipped, "row")} skipped.` : ""}`);
+  toast(uploadSummary(result, file.name), Boolean((result.rejectedMobiles || []).length));
   return result;
 }
 
@@ -52,8 +52,9 @@ export function mount(root, { arg, user }) {
     html`<div class="head"><div><h1>Customers</h1><p id="customer-count"></p></div>
         <div class="row"><label><span class="sr">Search customers</span><input class="search" type="search" placeholder="Name, mobile or number plate"></label><button type="button" class="pri" data-do="add">Add customer</button></div></div>
       <div class="chips" style="margin-top:16px" role="group" aria-label="Show"></div>
+      <div data-bulk></div>
       <div class="split"><section aria-label="Customer list"><p class="loading">Loading…</p></section><aside class="panel idle" aria-label="Chosen customer">${panelHint}</aside></div>
-      <section class="section"><h2>Upload customer list</h2><p class="soft">Excel or CSV from the Next Service Type Report. Customers already here are updated, and blank cells never erase what is saved.</p>
+      <section class="section"><h2>Upload customer list</h2><p class="soft">Excel or CSV from the Next Service Type Report. The same chassis is updated. A new row whose mobile already belongs to another customer is rejected, and that existing customer is not overwritten. Blank cells never erase what is saved.</p>
         <div class="row" style="margin-top:12px"><button type="button" class="pri" data-do="upload">Choose file</button><input type="file" hidden accept=".csv,text/csv,.xlsx"><a class="sec" href="/api/import/sample.xlsx" download>Download sample Excel</a></div></section>`
   );
   const list = $("section", root);
@@ -70,11 +71,12 @@ export function mount(root, { arg, user }) {
     state.page = data.page;
     $("#customer-count", root).textContent = plural(data.counts.all, "customer");
     put($(".chips", root), STATUSES.map(([key, label]) => html`<button type="button" class="chip" data-do="status" data-status="${key}" aria-pressed="${String(state.status === key)}">${label} ${data.counts[key]}</button>`));
+    put($("[data-bulk]", root), data.rows.length ? bulkDeleteBar(0) : "");
     put(
       list,
       data.rows.length
-        ? html`<div class="scroll"><table class="table-cards"><thead><tr><th>Customer</th><th>Car</th><th>Next service</th><th>Now</th></tr></thead><tbody>
-            ${data.rows.map((row) => html`<tr class="${row.id === panel.id ? "on" : ""}"><th scope="row"><button type="button" class="name" data-do="open" data-id="${row.id}">${row.name}</button><br><span class="small soft" style="font-weight:400">${mobile(row.mobile) || "No number"}</span></th>
+        ? html`<div class="scroll"><table class="table-cards"><thead><tr><th></th><th>Customer</th><th>Car</th><th>Next service</th><th>Now</th></tr></thead><tbody>
+            ${data.rows.map((row) => html`<tr class="${row.id === panel.id ? "on" : ""}"><td>${pickBox(row.id)}</td><th scope="row"><button type="button" class="name" data-do="open" data-id="${row.id}">${row.name}</button><br><span class="small soft" style="font-weight:400">${mobile(row.mobile) || "No number"}</span></th>
               <td>${row.model} ${plate(row)}</td><td>${date(row.dueDate) || "Not known"}<br><span class="small ${row.status === "overdue" ? "urgent strong" : "soft"}">${row.booking || !row.dueDate ? "" : capital(due(row).replace(/^Service /, ""))}</span></td><td>${standing(row)}</td></tr>`)}
             </tbody></table></div>
             ${data.pages > 1 ? html`<div class="row" style="margin-top:14px"><button type="button" class="sec" data-do="page" data-step="-1" ${data.page === 1 ? html`disabled` : ""}>Previous</button><span>Page ${data.page} of ${data.pages}</span><button type="button" class="sec" data-do="page" data-step="1" ${data.page === data.pages ? html`disabled` : ""}>Next</button></div>` : ""}`
@@ -105,7 +107,9 @@ export function mount(root, { arg, user }) {
       refresh().catch(() => {});
     } }),
     upload: () => file.click(),
+    "bulk-delete": () => confirmBulkDelete(root, { onDone: () => refresh().catch(() => {}) }),
   });
+  bindBulkPicks(root);
   file.addEventListener("change", () => busy($('[data-do="upload"]', root), async () => {
     if (await uploadFile(file)) await refresh();
   }));

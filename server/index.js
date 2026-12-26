@@ -156,6 +156,22 @@ function parseJson(text) {
   return JSON.parse(text);
 }
 
+function mobileKey(value) {
+  const cleaned = cleanMobile(value);
+  if (/^\d{10}$/.test(cleaned)) return cleaned;
+  const digits = String(value || "").replace(/\D/g, "");
+  return digits.length >= 10 ? digits.slice(-10) : "";
+}
+
+function customerWithMobile(ownerId, mobile, exceptId = 0) {
+  const key = mobileKey(mobile);
+  if (!key) return null;
+  return db
+    .prepare("SELECT id, chassis, mobile, name FROM customers WHERE owner_id = ? AND mobile != ''")
+    .all(ownerId)
+    .find((row) => mobileKey(row.mobile) === key && row.id !== exceptId) || null;
+}
+
 function upsertVehicles(ownerId, vehicles, source) {
   const find = db.prepare("SELECT * FROM customers WHERE owner_id = ? AND chassis = ?");
   const insert = db.prepare(`
@@ -169,17 +185,35 @@ function upsertVehicles(ownerId, vehicles, source) {
     WHERE id = ?
   `);
   const stamp = nowIso();
+  const duplicates = [];
+  const seen = new Map();
+  let imported = 0;
   transaction(() => {
     for (const vehicle of vehicles) {
       const old = find.get(ownerId, vehicle.chassis);
       const name = vehicle.name || vehicle.customer || "";
+      const incoming = vehicle.mobile ? mobileKey(vehicle.mobile) || cleanMobile(vehicle.mobile) || String(vehicle.mobile) : "";
+      const key = mobileKey(incoming);
+      if (key) {
+        const taken = customerWithMobile(ownerId, key, old ? old.id : 0);
+        const earlier = seen.get(key);
+        if (taken || (earlier && earlier !== vehicle.chassis)) {
+          duplicates.push({
+            mobile: key,
+            chassis: vehicle.chassis,
+            name: name || "",
+            existingChassis: (taken && taken.chassis) || earlier || "",
+          });
+          continue;
+        }
+      }
       if (!old) {
         insert.run(
           ownerId,
           vehicle.chassis,
           vehicle.registration || "",
           name || "Unknown customer",
-          vehicle.mobile || "",
+          incoming,
           vehicle.model || "",
           vehicle.warrantyEnd || "",
           vehicle.lastService || "",
@@ -188,12 +222,14 @@ function upsertVehicles(ownerId, vehicles, source) {
           source,
           stamp
         );
+        imported += 1;
+        if (key) seen.set(key, vehicle.chassis);
         continue;
       }
       // A report without a column, or with a blank cell, must not wipe what is already saved.
       const stale = staleAfterVisit(old, vehicle);
       const newerVisit = vehicle.lastService && vehicle.lastService > (old.last_service || "");
-      const mobile = vehicle.mobile || old.mobile;
+      const mobile = incoming || old.mobile;
       update.run(
         vehicle.registration || old.registration,
         name && name !== "Unknown customer" ? name : old.name,
@@ -208,8 +244,22 @@ function upsertVehicles(ownerId, vehicles, source) {
         stamp,
         old.id
       );
+      imported += 1;
+      if (mobileKey(mobile)) seen.set(mobileKey(mobile), vehicle.chassis);
     }
   });
+  return { imported, duplicates, rejectedMobiles: [...new Set(duplicates.map((row) => row.mobile))] };
+}
+
+function importPayload(saved, skipped, source, extra = {}) {
+  return {
+    imported: saved.imported,
+    skipped,
+    duplicates: saved.duplicates,
+    rejectedMobiles: saved.rejectedMobiles,
+    source,
+    ...extra,
+  };
 }
 
 const ARRIVAL_STATUSES = ["waiting", "arrived", "not_arrived"];
@@ -607,7 +657,12 @@ function catchUpTemplate(customer, dueDate, daysUntilDue) {
   return last && Date.now() - Date.parse(last.sent_at) < 24 * 60 * 60 * 1000 ? "" : name;
 }
 
-function reminderPlan(customer, { manual = false } = {}) {
+function approvedDueTemplateName(customer, dueDate, daysUntilDue) {
+  if (daysUntilDue != null && daysUntilDue < 0) return "service_due_today";
+  return dueTemplateName(daysUntilDue) || catchUpTemplate(customer, dueDate, daysUntilDue);
+}
+
+function reminderPlan(customer, { manual = false, approvedOnly = false } = {}) {
   const dueDate = dueDateFor(customer, Number(getUserSettings(customer.owner_id).serviceIntervalDays || 180));
   const skip = (reason, daysUntilDue = null) => ({ skip: true, reason, templateName: "", dueDate, daysUntilDue });
   if (bookingFor(customer.id)) return skip("booked");
@@ -616,9 +671,11 @@ function reminderPlan(customer, { manual = false } = {}) {
   if (customer.opted_out) return skip("opted-out");
   if (customer.source === "sample" && whatsappStatus().live) return skip("sample");
   const daysUntilDue = dueDate ? diffDays(todayIso(), dueDate) : null;
-  const templateName = manual
-    ? manualDueTemplateName(daysUntilDue, templateChoices(customer.owner_id))
-    : dueTemplateName(daysUntilDue) || catchUpTemplate(customer, dueDate, daysUntilDue);
+  const templateName = approvedOnly
+    ? approvedDueTemplateName(customer, dueDate, daysUntilDue)
+    : manual
+      ? manualDueTemplateName(daysUntilDue, templateChoices(customer.owner_id))
+      : dueTemplateName(daysUntilDue) || catchUpTemplate(customer, dueDate, daysUntilDue);
   if (!templateName) return skip("no-matching-step", daysUntilDue);
   return { skip: false, reason: "", templateName, dueDate, daysUntilDue };
 }
@@ -626,8 +683,8 @@ function reminderPlan(customer, { manual = false } = {}) {
 const remindersInFlight = new Set();
 
 // once: do not repeat a step already sent. automatic: also obey the retry limit.
-async function sendReminder(customer, campaignId = null, { once = false, manual = false, automatic = false, notRecently = false, notToday = false } = {}) {
-  const plan = reminderPlan(customer, { manual });
+async function sendReminder(customer, campaignId = null, { once = false, manual = false, automatic = false, notRecently = false, notToday = false, approvedOnly = false } = {}) {
+  const plan = reminderPlan(customer, { manual: manual || approvedOnly, approvedOnly });
   const skipped = (reason, templateName = "") => ({
     ok: false,
     skipped: true,
@@ -833,9 +890,16 @@ function repairFollowUpTimes() {
 
 // Older uploads kept numbers as 098290... or 9198290..., which WhatsApp and search trip over.
 function repairMobiles() {
-  const rows = db.prepare("SELECT id, mobile FROM customers WHERE mobile != '' AND length(mobile) != 10").all();
+  const rows = db.prepare("SELECT id, owner_id, mobile FROM customers WHERE mobile != '' AND length(mobile) != 10").all();
   const save = db.prepare("UPDATE customers SET mobile = ? WHERE id = ?");
-  transaction(() => rows.forEach((row) => cleanMobile(row.mobile) !== row.mobile && save.run(cleanMobile(row.mobile), row.id)));
+  transaction(() =>
+    rows.forEach((row) => {
+      const next = cleanMobile(row.mobile);
+      if (next === row.mobile) return;
+      if (customerWithMobile(row.owner_id, next, row.id)) return;
+      save.run(next, row.id);
+    })
+  );
 }
 
 async function sendTwoHourReminder(customer, booking) {
@@ -1135,6 +1199,46 @@ function adminOverview(ownerId) {
   };
 }
 
+const APPROVED_DUE_TEMPLATES = new Set(["service_due_7_day", "service_due_3_days", "service_due_1_day", "service_due_today"]);
+const sendAllState = { running: false, sent: 0, skipped: 0, failed: 0, reasons: {}, firstError: "", mode: "", status: "" };
+
+async function sendRemindersToAll(ownerId) {
+  sendAllState.running = true;
+  sendAllState.sent = 0;
+  sendAllState.skipped = 0;
+  sendAllState.failed = 0;
+  sendAllState.reasons = {};
+  sendAllState.firstError = "";
+  sendAllState.mode = whatsappStatus().mode;
+  sendAllState.status = "sending";
+  try {
+    const rows = db.prepare("SELECT * FROM customers WHERE owner_id = ? ORDER BY id").all(ownerId);
+    for (const row of rows) {
+      const customer = db.prepare("SELECT * FROM customers WHERE id = ?").get(row.id);
+      if (!customer) continue;
+      const plan = reminderPlan(customer, { approvedOnly: true });
+      if (!plan.skip && !APPROVED_DUE_TEMPLATES.has(plan.templateName)) {
+        sendAllState.skipped += 1;
+        sendAllState.reasons["no-matching-step"] = (sendAllState.reasons["no-matching-step"] || 0) + 1;
+        continue;
+      }
+      const one = await sendReminder(customer, null, { approvedOnly: true, notToday: true });
+      if (one.skipped) {
+        sendAllState.skipped += 1;
+        sendAllState.reasons[one.reason] = (sendAllState.reasons[one.reason] || 0) + 1;
+      } else if (one.ok) sendAllState.sent += 1;
+      else {
+        sendAllState.failed += 1;
+        sendAllState.firstError = sendAllState.firstError || one.error || "";
+      }
+    }
+    sendAllState.status = sendAllState.sent ? "sent" : sendAllState.failed ? "failed" : "draft";
+    return { ...sendAllState, running: false };
+  } finally {
+    sendAllState.running = false;
+  }
+}
+
 async function runCampaign(campaign) {
   const customers = campaignAudience(campaign.owner_id, campaign.audience);
   const result = { sent: 0, failed: 0, skipped: 0, reasons: {}, firstError: "" };
@@ -1330,8 +1434,8 @@ async function handleApi(req, res, url) {
       return;
     }
     const { vehicles, skipped, source } = await importUpload(connectorUser, req);
-    upsertVehicles(dataOwnerId(), vehicles, source === "xlsx" ? "connector-xlsx" : "connector-csv");
-    send(res, 200, { imported: vehicles.length, skipped, source, ownerId: dataOwnerId() });
+    const saved = upsertVehicles(dataOwnerId(), vehicles, source === "xlsx" ? "connector-xlsx" : "connector-csv");
+    send(res, 200, importPayload(saved, skipped, source, { ownerId: dataOwnerId() }));
     return;
   }
 
@@ -1756,8 +1860,8 @@ async function handleApi(req, res, url) {
     }
     const csv = readFileSync(samplePath, "utf8");
     const { vehicles, skipped } = vehiclesFromCsv(csv);
-    upsertVehicles(dataOwnerId(), vehicles, "sample");
-    send(res, 200, { imported: vehicles.length, skipped, source: "sample" });
+    const saved = upsertVehicles(dataOwnerId(), vehicles, "sample");
+    send(res, 200, importPayload(saved, skipped, "sample"));
     return;
   }
 
@@ -1777,15 +1881,16 @@ async function handleApi(req, res, url) {
 
   if (req.method === "POST" && (pathname === "/api/import/csv" || pathname === "/api/import/file")) {
     const { vehicles, skipped, source } = await importUpload(user, req);
-    upsertVehicles(dataOwnerId(user), vehicles, source);
-    send(res, 200, { imported: vehicles.length, skipped, source });
+    const saved = upsertVehicles(dataOwnerId(user), vehicles, source);
+    send(res, 200, importPayload(saved, skipped, source));
     return;
   }
 
   if (req.method === "POST" && pathname === "/api/customers") {
     const body = parseJson(await readBody(req));
     const name = String(body.name || "").trim();
-    const mobile = String(body.mobile || "").replace(/\D/g, "");
+    const rawMobile = String(body.mobile || "").replace(/\D/g, "");
+    const mobile = mobileKey(body.mobile) || (rawMobile.length >= 10 ? rawMobile.slice(-10) : "");
     const model = String(body.model || body.vehicle || "").trim();
     const registration = String(body.registration || "").trim().toUpperCase();
     const chassis = String(body.chassis || registration || "").trim().toUpperCase();
@@ -1817,14 +1922,19 @@ async function handleApi(req, res, url) {
       send(res, 400, { error: "Last service date is not valid" });
       return;
     }
-    upsertVehicles(
-      dataOwnerId(user),
+    const ownerId = dataOwnerId(user);
+    if (customerWithMobile(ownerId, mobile)) {
+      send(res, 409, { error: `Mobile ${mobile} is already stored. The existing customer was not changed.`, mobile });
+      return;
+    }
+    const saved = upsertVehicles(
+      ownerId,
       [
         {
           chassis,
           registration,
           name,
-          mobile: mobile.length === 12 && mobile.startsWith("91") ? mobile.slice(2) : mobile.slice(-10),
+          mobile,
           model,
           lastService: lastService ? toIso(lastService) : "",
           nextService: toIso(dueDate),
@@ -1832,9 +1942,11 @@ async function handleApi(req, res, url) {
       ],
       "manual"
     );
-    const customer = db
-      .prepare("SELECT * FROM customers WHERE owner_id = ? AND chassis = ?")
-      .get(dataOwnerId(user), chassis);
+    if (saved.duplicates.length) {
+      send(res, 409, { error: `Mobile ${mobile} is already stored. The existing customer was not changed.`, mobile, duplicates: saved.duplicates });
+      return;
+    }
+    const customer = db.prepare("SELECT * FROM customers WHERE owner_id = ? AND chassis = ?").get(ownerId, chassis);
     send(res, 200, { ok: true, customer: decorateCustomer(customer) });
     return;
   }
@@ -1856,10 +1968,12 @@ async function handleApi(req, res, url) {
       toDate: body.toDate || saved.toDate,
     });
     if (result.ok) {
-      if (result.vehicles.length) upsertVehicles(dataOwnerId(), result.vehicles, "insights");
+      const saved = result.vehicles.length ? upsertVehicles(dataOwnerId(), result.vehicles, "insights") : { imported: 0, duplicates: [], rejectedMobiles: [] };
       send(res, 200, {
-        imported: result.vehicles.length,
+        imported: saved.imported,
         skipped: result.skipped || 0,
+        duplicates: saved.duplicates,
+        rejectedMobiles: saved.rejectedMobiles,
         source: "insights",
         fallback: false,
         connections: result.status,
@@ -2041,6 +2155,28 @@ async function handleApi(req, res, url) {
       booking.id
     );
     send(res, 200, { ok: true, booking: publicBooking(bookingFor(customer.id)), customer: decorateCustomer(customer) });
+    return;
+  }
+
+  if (req.method === "GET" && pathname === "/api/reminders/all") {
+    send(res, 200, sendAllState);
+    return;
+  }
+
+  if (req.method === "POST" && pathname === "/api/reminders/all") {
+    if (sendAllState.running) {
+      send(res, 409, { error: "Reminders to all customers are already being sent" });
+      return;
+    }
+    const running = sendRemindersToAll(dataOwnerId(user));
+    running.catch((error) => console.error(error && error.message ? error.message : error));
+    let timer;
+    const later = new Promise((done) => {
+      timer = setTimeout(() => done({ running: true, status: "sending" }), 15000);
+    });
+    const result = await Promise.race([running, later]);
+    clearTimeout(timer);
+    send(res, 200, result);
     return;
   }
 
