@@ -31,8 +31,32 @@ export async function confirmBooking(id) {
   else toast(local ? "Booking confirmed. WhatsApp is not connected, so no message was sent." : "Booking confirmed and WhatsApp sent.");
 }
 
+const staffChoice = (staff, role, label) => {
+  const list = staff.filter((person) => person.role === role);
+  if (!list.length) return "";
+  return html`<label class="field">${label} <select name="${role}Id" required><option value="">Choose</option>${list.map((person) => html`<option value="${person.id}">${person.name}</option>`)}</select></label>`;
+};
+export const attendedBy = (staff) => html`${staffChoice(staff, "advisor", "Service advisor")}${staffChoice(staff, "mechanic", "Mechanic")}`;
+
+export const recentText = (recent) => `Back after ${recent.days === 1 ? "1 day" : `${recent.days} days`}. Last visit ${date(recent.date, { short: true })}${recent.advisor || recent.mechanic ? `, ${[recent.advisor, recent.mechanic].filter(Boolean).join(" and ")}` : ""}`;
+
 export async function markArrival(id, arrival) {
-  const { reminder } = await post(`/api/customers/${id}/arrival`, { arrival });
+  if (arrival !== "arrived") return saveArrival(id, { arrival });
+  const { staff } = await api("/api/workshop-staff");
+  if (!staff.length) return saveArrival(id, { arrival });
+  // Resolves on closing too, so the button that opened this can be pressed again.
+  return new Promise((resolve) => {
+    const box = dialog("Who attended this car?", html`<p>Both names are needed. They are used for the customer's rating and the dashboard.</p>${attendedBy(staff)}`, {
+      submit: "Mark as arrived",
+      onSubmit: (values) => saveArrival(id, { arrival, ...values }),
+    });
+    box.addEventListener("close", () => resolve());
+  });
+}
+
+async function saveArrival(id, body) {
+  const { arrival } = body;
+  const { reminder } = await post(`/api/customers/${id}/arrival`, body);
   if (arrival !== "not_arrived") return toast(arrival === "arrived" ? "Marked as arrived." : "Changed back to waiting.");
   if (!reminder.sent) return toast(`Marked as did not come. No new WhatsApp was sent. ${reminder.error}`, true);
   toast(reminder.mode === "local" ? "Marked as did not come. WhatsApp is not connected, so no reminder was sent." : "Marked as did not come. A new reminder was sent.");
@@ -109,7 +133,7 @@ const CALL_BUTTONS = [
 function callDialog(customer, result, onDone) {
   const note = html`<label class="field">Note <textarea name="note" rows="2" maxlength="500"></textarea></label>`;
   const forms = {
-    callback: ["Call back later", html`<label class="field">Call again on <input type="date" name="callbackOn" required min="${addDays(todayIso(), 1)}" value="${addDays(todayIso(), 2)}"></label>${note}`, "Save"],
+    callback: ["Call back later", html`<label class="field">Call again on <input type="date" name="callbackOn" required min="${todayIso()}" value="${addDays(todayIso(), 2)}"></label><label class="field">Time <input type="time" name="callbackTime"><small>Needed for a call later today. Leave empty for any time.</small></label>${note}`, "Save"],
     serviced_elsewhere: ["Serviced elsewhere", html`<label class="field">When was it serviced? <input type="date" name="servicedOn" required max="${todayIso()}" value="${todayIso()}"></label><p class="help">The next service is counted from this date.</p>${note}`, "Save"],
     wrong_number: ["Wrong number", html`<p>No WhatsApp will go to ${mobile(customer.mobile)} until someone corrects it.</p>${note}`, "Mark as wrong"],
     stop: ["Do not message", html`<p>${customer.name} will get no more reminders or booking messages on WhatsApp. You can turn them back on here at any time.</p>${note}`, "Stop messages"],
@@ -135,13 +159,13 @@ function eventText(event) {
   }
   if (event.kind === "booking") {
     const [day, clock] = event.slot.split(" ");
-    return html`${event.text} ${date(day, { short: true })}, ${time(clock)}`;
+    return html`${event.text} ${date(day, { short: true })}, ${time(clock)}${event.note ? html`<br><span class="soft">${event.note}</span>` : ""}`;
   }
-  const text = event.text.replace(/\d{4}-\d\d-\d\d/, (iso) => date(iso));
+  const text = event.text.replace(/\d{4}-\d\d-\d\d/, (iso) => date(iso)).replace(/ at (\d\d:\d\d)$/, (_, clock) => ` at ${time(clock)}`);
   return html`${text}. <span class="soft">${event.by}</span>${event.note ? html`<br><q>${event.note}</q>` : ""}`;
 }
 
-export function bookingBox(row) {
+export function bookingBox(row, { mine = false } = {}) {
   const booking = row.booking;
   if (!booking) {
     if (row.unmarkedVisit) {
@@ -160,8 +184,10 @@ export function bookingBox(row) {
   const calledAt = callWhen(booking);
   const facts = [
     unsent && (canMessage ? "The confirmation WhatsApp has not reached the customer" : "No confirmation WhatsApp, because messages are stopped"),
+    booking.advisorName && `Service advisor ${booking.advisorName}`,
+    booking.mechanicName && `Mechanic ${booking.mechanicName}`,
     booking.transport === "pickup" && "Collect the car from home",
-    booking.assignedName && `Given to ${booking.assignedName}${booking.assignedMobile ? `, ${mobile(booking.assignedMobile)}` : ""}`,
+    !mine && booking.assignedName && `Given to ${booking.assignedName}${booking.assignedMobile ? `, ${mobile(booking.assignedMobile)}` : ""}`,
     booking.contactStatus === "contacted" && `The team has called the customer${calledAt ? `, ${calledAt}` : ""}`,
     booking.contactStatus === "not_contacted" && `The team could not reach the customer${calledAt ? `, ${calledAt}` : ""}`,
     booking.callbackOpen && (booking.callbackDue ? "Call back now, every 15 minutes until the booked time" : "Callback open: call again every 15 minutes until the call connects and the booking is confirmed"),
@@ -175,7 +201,7 @@ export function bookingBox(row) {
     <strong>${capital(slot(booking))}</strong><br>${state}
     ${facts.map((fact) => html`<br><span class="small soft">${fact}</span>`)}
     <div class="row">
-      ${canConfirm ? html`<button type="button" class="pri" data-do="confirm">Confirm booking</button>` : ""}
+      ${canConfirm ? html`<button type="button" class="pri" data-do="confirm">${mine ? "They will come, confirm" : "Confirm booking"}</button>` : ""}
       ${unsent && canMessage ? html`<button type="button" class="pri" data-do="confirm">Send confirmation WhatsApp</button>` : ""}
       ${!arrived && started ? html`<button type="button" class="${booking.status === "confirmed" || past ? "pri" : "sec"}" data-do="arrived">Arrived</button>` : ""}
       ${!arrived && started ? html`<button type="button" class="sec" data-do="missed">Did not come</button>` : ""}
@@ -185,7 +211,7 @@ export function bookingBox(row) {
   </div>`;
 }
 
-function panelView({ customer, history, note, noteBy, noteAt }, { admin, chat }) {
+function panelView({ customer, history, note, noteBy, noteAt, recent }, { admin, chat }) {
   const stopped = customer.optedOut || customer.mobileBad;
   return html`
     <button type="button" class="sec close" data-do="close">Back to list</button>
@@ -202,6 +228,7 @@ function panelView({ customer, history, note, noteBy, noteAt }, { admin, chat })
     </div>
     ${customer.mobileBad ? html`<div class="slot-box"><strong class="urgent">Wrong number</strong><br>No messages go to this number.<div class="row"><button type="button" class="sec" data-do="number">Correct number</button><button type="button" class="sec" data-do="numberok">It is right</button></div></div>` : ""}
     ${customer.optedOut ? html`<div class="slot-box"><strong class="urgent">Asked for no messages</strong><br>Reminders are off. You can still call.<div class="row"><button type="button" class="sec" data-do="resume">Turn reminders on</button></div></div>` : ""}
+    ${recent ? html`<p class="memo" style="margin-top:12px"><strong class="urgent">${recentText(recent)}.</strong> Ask if it is the same problem.</p>` : ""}
     ${bookingBox(customer)}
     ${customer.snoozeUntil > todayIso() && !customer.optedOut ? html`<p class="small" style="margin-top:12px">Back on the call list ${nearDate(customer.snoozeUntil)}.</p>` : ""}
     ${customer.booking ? "" : html`<h3>What happened on the call?</h3>
@@ -221,10 +248,46 @@ function panelView({ customer, history, note, noteBy, noteAt }, { admin, chat })
     ${history.length ? html`<ol class="history">${history.map((event) => html`<li><span>${when(event)}</span><span>${eventText(event)}</span></li>`)}</ol>` : html`<p class="small soft">Nothing yet.</p>`}`;
 }
 
+// The same customer, as a CRE sees them: call first, then say what happened.
+function minePanelView({ customer, history, note, noteBy, noteAt, lead, rating, messages, recent }) {
+  const { booking } = customer;
+  const waiting = booking && booking.arrival !== "arrived";
+  const canCall = customer.mobile && !customer.mobileBad;
+  const said = messages.map((row) => html`<br><q>${row.body}</q>`);
+  return html`
+    <button type="button" class="sec" data-do="close">Close</button>
+    <h2 tabindex="-1" style="margin-top:10px">${customer.name}</h2>
+    <p style="margin:4px 0 12px">${customer.model} ${plate(customer)}</p>
+    ${lead ? html`<p class="memo" style="white-space:normal"><strong>Given to you${lead.by ? ` by ${lead.by}` : ""}, ${stampDate(lead.at, { short: true })}, ${stampTime(lead.at)}</strong>${messages.length ? html`<br>The customer wrote:${said}` : ""}</p>` : messages.length ? html`<p class="memo" style="white-space:normal"><strong>Last messages from the customer</strong>${said}</p>` : ""}
+    ${rating?.unhappy ? html`<p class="memo" style="margin-top:8px"><strong class="urgent">Rated the last visit ${rating.rating} of 5</strong>${rating.comment ? html` ${rating.comment}` : ""}</p>` : ""}
+    ${canCall ? html`<a class="pri wide" style="margin-top:12px;min-height:52px" href="${telLink(customer.mobile)}">Call ${mobile(customer.mobile)}</a>` : html`<p class="urgent strong" style="margin-top:12px">${customer.mobileBad ? "This number is marked as wrong. Tell the desk if you have the right one." : "No number is saved. Ask the desk."}</p>`}
+    <a class="sec wide" style="margin-top:8px" href="#chats/${customer.id}">Open WhatsApp chat</a>
+    ${customer.optedOut ? html`<p class="small urgent" style="margin-top:8px">Asked for no WhatsApp messages. You can still call.</p>` : ""}
+    ${recent ? html`<p class="memo" style="margin-top:12px"><strong class="urgent">${recentText(recent)}.</strong> Ask if it is the same problem.</p>` : ""}
+    ${bookingBox(customer, { mine: true })}
+    <h3>What happened on the call?</h3>
+    ${booking ? "" : html`<button type="button" class="pri wide" data-do="call" data-result="booked">Book a time</button>`}
+    <div class="two" style="margin-top:8px">
+      ${waiting && booking.status === "booked" ? "" : html`<button type="button" class="sec wide" data-do="call" data-result="talked">Spoke to them</button>`}
+      <button type="button" class="sec wide" data-do="call" data-result="no_answer">No answer</button>
+      ${waiting ? "" : html`<button type="button" class="sec wide" data-do="call" data-result="callback">Call later</button><button type="button" class="sec wide" data-do="call" data-result="serviced_elsewhere">Serviced elsewhere</button>`}
+      <button type="button" class="sec wide" data-do="call" data-result="wrong_number">Wrong number</button>
+      ${customer.optedOut ? "" : html`<button type="button" class="sec wide" data-do="call" data-result="stop">Do not message</button>`}
+    </div>
+    ${!booking && canCall && !customer.optedOut ? html`<button type="button" class="sec wide" style="margin-top:8px" data-do="remind">Send booking link on WhatsApp</button>` : ""}
+    <h3>Note for the team</h3>
+    ${note ? html`<p class="memo">${note}</p><p class="small soft">${noteBy}, ${stampDate(noteAt)}</p>` : ""}
+    <button type="button" class="link" data-do="note">${note ? "Change note" : "Add a note"}</button>
+    <h3>Car</h3>
+    <dl class="facts"><dt>Service</dt><dd>${due(customer)}</dd><dt>Last service</dt><dd>${date(customer.lastService) || "Not known"}</dd>${rating ? html`<dt>Last rating</dt><dd>${rating.rating} of 5</dd>` : ""}</dl>
+    <h3>History</h3>
+    ${history.length ? html`<ol class="history">${history.map((event) => html`<li><span>${when(event)}</span><span>${eventText(event)}</span></li>`)}</ol>` : html`<p class="small soft">Nothing yet.</p>`}`;
+}
+
 export const panelHint = html`<p class="soft">Choose a customer to see their car, bookings and calls.</p>`;
 
 // Keeps one <aside> showing the chosen customer. onChange runs after anything was saved.
-export function customerPanel(root, { admin, chat = false, onChange, onClose } = {}) {
+export function customerPanel(root, { admin, chat = false, mine = false, onChange, onClose } = {}) {
   let id = null;
   let record = null;
   let opener = null;
@@ -232,18 +295,21 @@ export function customerPanel(root, { admin, chat = false, onChange, onClose } =
   async function load({ focus = false } = {}) {
     const wanted = id;
     try {
-      const data = await api(`/api/customers/${wanted}`);
+      const data = await api(`/api/${mine ? "my/" : ""}customers/${wanted}`);
       if (id !== wanted) return;
       record = data;
       const top = root.scrollTop;
-      put(root, panelView(data, { admin, chat }));
+      put(root, mine ? minePanelView(data) : panelView(data, { admin, chat }));
       root.classList.remove("idle");
       if (focus) {
         root.scrollTop = 0;
-        if (matchMedia("(max-width: 1080px)").matches) $("h2", root).focus();
+        if (mine || matchMedia("(max-width: 1080px)").matches) $("h2", root).focus();
       } else root.scrollTop = top;
     } catch (error) {
-      if (id === wanted) toast(error.message, true);
+      if (id !== wanted) return;
+      toast(error.message, true);
+      // Given to someone else, or deleted, while it was open.
+      if (error.status === 404) close();
     }
   }
 
@@ -259,7 +325,7 @@ export function customerPanel(root, { admin, chat = false, onChange, onClose } =
   function close() {
     id = null;
     root.classList.add("idle");
-    put(root, panelHint);
+    put(root, mine ? "" : panelHint);
     onClose?.();
     if (opener?.isConnected) opener.focus();
   }
@@ -318,13 +384,27 @@ export function customerPanel(root, { admin, chat = false, onChange, onClose } =
       if (result === "no_answer") {
         return run(button, async () => {
           await post(`/api/customers/${id}/call`, { result });
-          toast("Saved. They are back on the call list tomorrow.");
+          toast(record.customer.booking ? "Saved. Call again in 15 minutes." : "Saved. They are back on the call list tomorrow.");
+        });
+      }
+      if (result === "talked") {
+        return run(button, async () => {
+          await post(`/api/customers/${id}/call`, { result });
+          toast("Call saved.");
         });
       }
       return callDialog(record.customer, result, saved);
     },
   });
-  root.addEventListener("keydown", (event) => event.key === "Escape" && close());
+  if (!mine) root.addEventListener("keydown", (event) => event.key === "Escape" && close());
+  else {
+    // The drawer lies over the page, so Escape closes it wherever the focus is. A dialog closes first.
+    const onKey = (event) => {
+      if (!root.isConnected) document.removeEventListener("keydown", onKey);
+      else if (event.key === "Escape" && id && !$("dialog[open]")) close();
+    };
+    document.addEventListener("keydown", onKey);
+  }
 
   return {
     open(next) {

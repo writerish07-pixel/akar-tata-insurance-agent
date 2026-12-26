@@ -7,9 +7,19 @@ import * as campaigns from "./screens/campaigns.js";
 import * as cre from "./screens/cre.js";
 import * as dashboard from "./screens/dashboard.js";
 import * as messages from "./screens/messages.js";
+import * as my from "./screens/my.js";
+import * as scorecard from "./screens/scorecard.js";
 import * as settings from "./screens/settings.js";
 import * as users from "./screens/users.js";
 
+// A CRE login gets these pages and nothing else.
+const CRE_SCREENS = {
+  day: [my.day, "My day"],
+  mine: [my.customers, "My customers", "Customers"],
+  chats: [chats, "Chats"],
+  booked: [my.bookings, "My bookings", "Bookings"],
+  numbers: [my.numbers, "My numbers", "Numbers"],
+};
 // name: [screen, label, admin only]
 const SCREENS = {
   dashboard: [dashboard, "Dashboard", true],
@@ -18,6 +28,7 @@ const SCREENS = {
   chats: [chats, "Chats", false],
   customers: [customers, "Customers", false],
   cre: [cre, "CRE stats", false],
+  scorecard: [scorecard, "Scorecard", true],
   campaigns: [campaigns, "Send reminders", false],
   messages: [messages, "Messages", true],
   users: [users, "Users", true],
@@ -33,16 +44,18 @@ let user = null;
 let screen = null;
 let counts = {};
 
-const allowed = () => Object.entries(SCREENS).filter(([, [, , adminOnly]]) => !adminOnly || user.role === "admin");
+const isCre = () => user.role === "cre";
+const screens = () => (isCre() ? CRE_SCREENS : SCREENS);
+const allowed = () => isCre() ? Object.entries(CRE_SCREENS) : Object.entries(SCREENS).filter(([, [, , adminOnly]]) => !adminOnly || user.role === "admin");
 const badge = (name) => {
-  const value = name === "today" ? counts.all : name === "chats" ? counts.reply : 0;
+  const value = name === "today" || name === "day" ? counts.all : name === "chats" ? counts.reply : 0;
   return value ? html`<span class="badge">${value}</span>` : "";
 };
 
 function where() {
   const [name, arg] = location.hash.slice(1).split("/");
   const wanted = OLD[name] || name;
-  const home = user.role === "admin" ? "dashboard" : "today";
+  const home = isCre() ? "day" : user.role === "admin" ? "dashboard" : "today";
   return allowed().some(([key]) => key === wanted) ? { name: wanted, arg } : { name: home, arg: "" };
 }
 
@@ -50,6 +63,7 @@ function drawNav() {
   const { name } = where();
   const link = (key, label) => html`<a href="#${key}" ${key === name ? html`aria-current="page"` : ""}>${label}${badge(key)}</a>`;
   put($(".side nav"), allowed().map(([key, [, label]]) => link(key, label)));
+  if (isCre()) return put($(".phone-bar"), allowed().map(([key, [, label, short]]) => link(key, short || label)));
   put($(".phone-bar"), html`${PHONE.map((key) => link(key, SCREENS[key][1]))}<a href="#more" data-more ${PHONE.includes(name) ? "" : html`aria-current="page"`}>More</a>`);
 }
 
@@ -64,10 +78,10 @@ async function show() {
   // A fresh element drops the old screen's listeners with it.
   const root = document.createElement("div");
   main.replaceChildren(root);
-  document.title = `${SCREENS[name][1]} · Akar Tata`;
+  document.title = `${screens()[name][1]} · Akar Tata`;
   scrollTo(0, 0);
   drawNav();
-  const mounted = SCREENS[name][0].mount(root, { arg, user, onCounts });
+  const mounted = screens()[name][0].mount(root, { arg, user, onCounts });
   screen = mounted;
   try {
     await mounted.ready;
@@ -98,7 +112,7 @@ $(".phone-bar").addEventListener("click", (event) => {
   event.preventDefault();
   more();
 });
-$("[data-out]").addEventListener("click", signOut);
+document.querySelectorAll("[data-out]").forEach((button) => button.addEventListener("click", signOut));
 addEventListener("hashchange", () => {
   document.querySelectorAll("dialog").forEach((box) => box.close());
   show();
@@ -125,6 +139,7 @@ document.addEventListener("visibilitychange", tick);
     counts = data.counts;
     $("#whatsapp-state").textContent = data.whatsapp.live ? "WhatsApp connected" : "WhatsApp not connected";
     $(".notice").hidden = data.whatsapp.live;
+    $(".phone-top button").hidden = !isCre();
     $("[data-connect]").hidden = user.role !== "admin";
     await show();
   } catch (error) {

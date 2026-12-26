@@ -4,10 +4,12 @@ import { bookDialog, bookingBox, confirmBooking, editDialog, markArrival, remind
 const VIEWS = [["waiting", "Waiting"], ["mine", "Mine"], ["all", "All"]];
 
 export function mount(root, { arg, user, onCounts }) {
-  const state = { view: arg ? "all" : "waiting", q: "", id: arg ? Number(arg) : null, thread: null, chats: [], staff: [], includeBooking: false };
+  const own = user.role === "cre";
+  const views = own ? VIEWS.filter(([key]) => key !== "mine") : VIEWS;
+  const state = { view: arg ? "all" : "waiting", q: "", id: arg ? Number(arg) : null, thread: null, chats: [], staff: [], cres: [], includeBooking: false };
   put(
     root,
-    html`<div class="head"><div><h1>Chats</h1><p>WhatsApp replies from customers.</p></div></div>
+    html`<div class="head"><div><h1>Chats</h1><p>${own ? "WhatsApp messages with customers given to you." : "WhatsApp replies from customers."}</p></div></div>
       <div class="chat ${arg ? "open" : ""}">
         <section class="chat-list" aria-label="Conversations"><div><div class="chips" role="group" aria-label="Show"></div>
           <label style="display:block;margin-top:10px"><span class="sr">Search chats</span><input type="search" placeholder="Name, mobile or number plate"></label></div><ul></ul></section>
@@ -25,9 +27,10 @@ export function mount(root, { arg, user, onCounts }) {
     if (asked !== `${state.view}|${state.q}`) return;
     state.chats = data.chats;
     state.staff = data.staff;
+    state.cres = data.cres;
     state.live = data.whatsapp.live;
     onCounts({ reply: data.counts.waiting });
-    put($(".chips", root), VIEWS.map(([key, label]) => html`<button type="button" class="chip" data-do="view" data-view="${key}" aria-pressed="${String(!state.q && state.view === key)}">${label} ${data.counts[key]}</button>`));
+    put($(".chips", root), views.map(([key, label]) => html`<button type="button" class="chip" data-do="view" data-view="${key}" aria-pressed="${String(!state.q && state.view === key)}">${label} ${data.counts[key]}</button>`));
     put(
       $(".chat-list ul", root),
       data.chats.length
@@ -35,7 +38,7 @@ export function mount(root, { arg, user, onCounts }) {
             (chat) => html`<li><button type="button" data-do="open" data-id="${chat.id}" ${chat.id === state.id ? html`aria-current="true"` : ""}>
               <span class="row between" style="flex-wrap:nowrap"><strong class="clip">${chat.name}</strong><span class="small soft" style="flex:none">${stampDate(chat.lastAt) === stampDate(Date.now()) ? stampTime(chat.lastAt) : stampDate(chat.lastAt, { short: true })}</span></span>
               <span class="clip ${chat.unread ? "strong" : ""}">${chat.lastDir === "out" ? "You: " : ""}${chat.preview}</span>
-              <span class="small ${chat.waiting && !chat.assignedTo ? "urgent strong" : "soft"}">${[chat.waiting && "Waiting for a reply", chat.assignedTo === user.id ? "Yours" : chat.assignedName || (chat.waiting && "nobody assigned"), chat.booking && (chat.booking.status === "confirmed" ? "Booking confirmed" : callState(chat.booking)), chat.booking?.assignedName].filter(Boolean).join(", ") || chat.registration}</span>
+              <span class="small ${chat.waiting && (own || !chat.assignedName) ? "urgent strong" : "soft"}">${[chat.waiting && "Waiting for a reply", own ? "" : chat.assignedTo === user.id ? "Yours" : chat.assignedName || (chat.waiting && "nobody assigned"), chat.booking && (chat.booking.status === "confirmed" ? "Booking confirmed" : callState(chat.booking)), !own && chat.booking?.assignedName].filter(Boolean).join(", ") || chat.registration}</span>
             </button></li>`
           )
         : html`<li class="empty" style="padding-inline:16px">${state.q ? "Nobody matches." : state.view === "waiting" ? "Nobody is waiting for a reply." : "No chats here."}</li>`
@@ -50,7 +53,7 @@ export function mount(root, { arg, user, onCounts }) {
       day = stamp;
       const out = message.direction === "out";
       const failed = message.status === "failed";
-      const label = [out && message.templateName && templateLabel(message.templateName), stampTime(message.createdAt), out && sendStatus(message.status), message.status === "web" && "On the booking page"].filter(Boolean).join(", ");
+      const label = [out && message.sentBy && (message.sentBy === user.userId ? "You" : message.sentBy), out && message.templateName && templateLabel(message.templateName), stampTime(message.createdAt), out && sendStatus(message.status), message.status === "web" && "On the booking page", message.status === "rated" && "On the rating page"].filter(Boolean).join(", ");
       return html`${mark}<div class="bubble ${out ? "out" : ""} ${failed ? "failed" : ""}">${message.body}${out && message.bookingUrl ? html`<a class="cta" href="${message.bookingUrl}" target="_blank" rel="noreferrer">Book service</a>` : ""}<small>${label}${failed && message.error ? html`<br>${message.error}` : ""}</small></div>`;
     });
   }
@@ -64,29 +67,40 @@ export function mount(root, { arg, user, onCounts }) {
     ].filter(Boolean);
   }
 
+  function creBox(cre) {
+    const { alert } = cre;
+    const failed = !alert || alert.status === "failed" || alert.status === "skipped";
+    return html`<div class="slot-box"><strong>Given to ${cre.name}</strong><br>
+      ${failed ? html`<span class="urgent">The WhatsApp did not reach them. ${alert?.error || ""}</span>` : html`<span class="small soft">${alert.status === "recorded" ? "WhatsApp is not connected, so nothing was sent" : "WhatsApp sent"}, ${stampDate(alert.at, { short: true })}, ${stampTime(alert.at)}</span>`}
+      ${cre.result ? html`<br>${cre.result === "contacted" ? "Spoke to the customer" : "Could not reach the customer"}, ${stampDate(cre.resultAt, { short: true })}, ${stampTime(cre.resultAt)}${cre.note ? html`<br><q>${cre.note}</q>` : ""}` : ""}
+      ${failed ? html`<div class="row"><button type="button" class="sec" data-do="tell" data-cre="${cre.id}">Send again</button></div>` : ""}</div>`;
+  }
+
   function sideView() {
-    const { customer, note, noteBy, language } = state.thread;
+    const { customer, note, noteBy, language, cre } = state.thread;
     return html`<h2 style="font-size:20px">${customer.model}</h2>${plate(customer)}
       <dl style="margin-top:12px" class="facts"><dt>Service</dt><dd class="${customer.daysUntilDue < 0 && !customer.booking ? "urgent" : ""}">${due(customer).replace(/^Service /, "")}</dd><dt>Last</dt><dd>${date(customer.lastService) || "Not known"}</dd>${language ? html`<dt>Language</dt><dd>${language === "hi" ? "Hindi" : "English"}</dd>` : ""}</dl>
-      ${bookingBox(customer)}
+      ${cre && !own ? creBox(cre) : ""}${bookingBox(customer, { mine: own })}
       ${customer.booking ? "" : html`<button type="button" class="pri wide" style="margin-top:14px" data-do="book">Book a time</button>`}
       <h3 style="margin:18px 0 4px">Team note</h3>${note ? html`<p class="memo">${note}</p><p class="small soft">${noteBy}</p>` : ""}<button type="button" class="link" data-do="note">${note ? "Change note" : "Add a note"}</button>
-      <p><button type="button" class="link" data-do="edit">Edit customer</button></p>`;
+      ${own ? "" : html`<p><button type="button" class="link" data-do="edit">Edit customer</button></p>`}`;
   }
 
   function drawThread() {
-    const { customer, window: replyWindow, assignedTo } = state.thread;
+    const { customer, window: replyWindow, assignedTo, cre } = state.thread;
     const waiting = state.thread.messages.some((message) => message.direction === "in");
     put(
       pane,
       html`<header><div class="row"><button type="button" class="sec back" data-do="back">Back</button><div><h2 style="font-size:20px">${customer.name}</h2><a href="${telLink(customer.mobile)}">${mobile(customer.mobile)}</a></div></div>
-          <div class="row"><label><span class="sr">Who looks after this chat</span><select data-assign><option value="">Nobody assigned</option>${state.staff.map((person) => html`<option value="${person.id}" ${person.id === assignedTo ? html`selected` : ""}>${person.id === user.id ? "Assigned to you" : person.name}</option>`)}</select></label>
+          <div class="row">${own ? "" : html`<label><span class="sr">Who looks after this chat</span><select data-assign><option value="">Nobody assigned</option>
+            <optgroup label="Has a login">${state.staff.map((person) => html`<option value="user:${person.id}" ${person.id === assignedTo ? html`selected` : ""}>${person.id === user.id ? "Assigned to you" : person.name}</option>`)}</optgroup>
+            ${state.cres.length ? html`<optgroup label="CRE, told on WhatsApp">${state.cres.map((person) => html`<option value="cre:${person.id}" ${person.id === cre?.id ? html`selected` : ""}>${person.name}</option>`)}</optgroup>` : ""}</select></label>`}
           ${waiting ? html`<button type="button" class="sec" data-do="done">No reply needed</button>` : ""}</div></header>
         <div class="messages" tabindex="0" aria-label="Messages" aria-live="polite"></div>
         <form class="composer">
           ${replyWindow.open
             ? html`${replyWindow.until ? html`<p class="small soft">You can type freely until ${stampTime(replyWindow.until)}, ${stampDate(replyWindow.until)}. After that, WhatsApp only allows a reminder.</p>` : ""}
-              <div class="chips">${quickReplies().map(([label, text]) => html`<button type="button" class="chip" data-do="quick" data-text="${text}">${label}</button>`)}<button type="button" class="chip" data-do="free">Free times</button><button type="button" class="chip" data-do="book">Book a time</button>${state.live ? "" : html`<button type="button" class="chip" data-do="pretend">Try a customer reply</button>`}</div>
+              <div class="chips">${quickReplies().map(([label, text]) => html`<button type="button" class="chip" data-do="quick" data-text="${text}">${label}</button>`)}<button type="button" class="chip" data-do="free">Free times</button><button type="button" class="chip" data-do="book">Book a time</button>${state.live || own ? "" : html`<button type="button" class="chip" data-do="pretend">Try a customer reply</button>`}</div>
               <label for="reply" class="sr">Reply to ${customer.name}</label><textarea id="reply" rows="2" placeholder="Write a reply"></textarea>
               <div class="row between"><button type="button" class="sec" data-do="link" aria-pressed="false">Add booking link</button><button type="submit" class="pri">Send reply</button></div>`
             : html`<p>WhatsApp allows a typed reply only within 24 hours of the customer's last message.</p><div class="row"><a class="sec" href="${telLink(customer.mobile)}">Call</a>${customer.booking ? "" : html`<button type="button" class="pri" data-do="remind">Send reminder</button>`}</div>`}
@@ -106,7 +120,14 @@ export function mount(root, { arg, user, onCounts }) {
   async function loadThread({ redraw = false } = {}) {
     const wanted = state.id;
     if (!wanted) return;
-    const data = await api(`/api/threads/${wanted}`);
+    let data;
+    try {
+      data = await api(`/api/threads/${wanted}`);
+    } catch (error) {
+      // Deleted, or given to someone else while it was open: stop showing it.
+      if (error.status === 404 && wanted === state.id) leave();
+      throw error;
+    }
     if (wanted !== state.id) return;
     const windowChanged = state.thread && state.thread.window.open !== data.window.open;
     const typing = $("#reply", pane)?.value;
@@ -114,6 +135,16 @@ export function mount(root, { arg, user, onCounts }) {
     if (redraw || windowChanged || !$(".messages", pane)) drawThread();
     else drawMessages(false);
     if (typing && !redraw && $("#reply", pane)) $("#reply", pane).value = typing;
+  }
+
+  function leave() {
+    box.classList.remove("open");
+    document.body.classList.remove("in-chat");
+    state.id = null;
+    state.thread = null;
+    put(pane, html`<p class="empty">Choose a conversation.</p>`);
+    put($(".chat-side", root), "");
+    history.replaceState(null, "", "#chats");
   }
 
   async function open(id) {
@@ -127,13 +158,24 @@ export function mount(root, { arg, user, onCounts }) {
   }
 
   const refresh = async () => {
-    await loadThread();
+    await loadThread().catch((error) => {
+      if (error.status !== 404) throw error;
+      toast("This chat is no longer open to you.", true);
+    });
     await loadList();
   };
   const after = async () => {
     await loadThread({ redraw: true });
     await loadList();
   };
+  async function assign(body) {
+    const { alert, cre } = await post(`/api/threads/${state.id}/assign`, body);
+    await refresh();
+    if (!alert) return toast(body.userId ? "Assigned." : "Nobody is assigned now.");
+    if (alert.alreadySent) return toast(`${cre.name} was already told on WhatsApp.`);
+    if (!alert.sent) return toast(`Given to ${cre.name}, but the WhatsApp was not sent. ${alert.error}`, true);
+    return toast(alert.mode === "local" ? `Given to ${cre.name}. WhatsApp is not connected, so nothing was sent.` : `Given to ${cre.name} and told on WhatsApp.`);
+  }
   const insert = (text) => {
     const field = $("#reply", pane);
     field.value = field.value ? `${field.value.trimEnd()} ${text}` : text;
@@ -152,12 +194,7 @@ export function mount(root, { arg, user, onCounts }) {
     },
     open: (button) => busy(button, () => open(button.dataset.id)),
     back: () => {
-      box.classList.remove("open");
-      document.body.classList.remove("in-chat");
-      state.id = null;
-      state.thread = null;
-      put(pane, "");
-      history.replaceState(null, "", "#chats");
+      leave();
       busy(null, loadList);
     },
     done: (button) => busy(button, async () => {
@@ -185,6 +222,7 @@ export function mount(root, { arg, user, onCounts }) {
           await after();
         },
       }),
+    tell: (button) => busy(button, () => assign({ creId: Number(button.dataset.cre) })),
     remind: (button) => busy(button, async () => {
       await remind(state.id);
       await after();
@@ -231,10 +269,8 @@ export function mount(root, { arg, user, onCounts }) {
   });
   pane.addEventListener("change", (event) => {
     if (!event.target.matches("[data-assign]")) return;
-    busy(event.target, async () => {
-      await post(`/api/threads/${state.id}/assign`, { userId: event.target.value || null });
-      await loadList();
-    });
+    const [kind, id] = event.target.value.split(":");
+    busy(event.target, () => assign(kind === "cre" ? { creId: Number(id) } : { userId: id ? Number(id) : null }));
   });
   pane.addEventListener("submit", (event) => {
     event.preventDefault();

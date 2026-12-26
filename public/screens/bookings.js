@@ -1,5 +1,5 @@
 import { $, actions, addDays, api, busy, callState, callWhen, date, debounce, dialog, html, mobile, passed, plate, plural, put, time, todayIso } from "../ui.js";
-import { bookDialog, confirmBooking, customerPanel, markArrival } from "./customer.js";
+import { bookDialog, confirmBooking, customerPanel, markArrival, recentText } from "./customer.js";
 
 const FILTERS = {
   all: ["All", () => true],
@@ -26,6 +26,7 @@ function carView(row, today, chosen) {
     <button type="button" class="name" data-do="open" data-id="${row.customerId}">${row.name}</button>
     <div>${row.model} ${plate(row)}</div>
     <div class="${row.arrival === "not_arrived" || (waiting && row.status === "booked") ? "urgent" : "soft"}">${stateText(row)}${row.assignedName ? `. ${row.assignedName}` : ""}${row.transport === "pickup" ? ". Collect from home" : ""}</div>
+    ${row.recent && row.arrival !== "not_arrived" ? html`<div class="small urgent">${recentText(row.recent)}</div>` : ""}
     ${waiting && row.date <= today ? html`<button type="button" class="pri" data-do="arrived" data-id="${row.customerId}">Arrived</button>` : ""}
     ${waiting && row.date > today && row.status === "booked" ? html`<button type="button" class="pri" data-do="confirm" data-id="${row.customerId}">Confirm</button>` : ""}
   </article>`;

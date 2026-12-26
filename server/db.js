@@ -251,10 +251,18 @@ ensureColumn("bookings", "transport", "TEXT NOT NULL DEFAULT 'drive'");
 ensureColumn("bookings", "follow_up_attempts", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("bookings", "follow_up_last_at", "TEXT");
 ensureColumn("messages", "error", "TEXT");
+ensureColumn("messages", "sent_by", "TEXT");
 ensureColumn("users", "token_version", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("staff_alert_log", "attempts", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("campaigns", "failed_count", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("campaigns", "skipped_count", "INTEGER NOT NULL DEFAULT 0");
+ensureColumn("customers", "assigned_cre", "INTEGER");
+ensureColumn("bookings", "advisor_id", "INTEGER");
+ensureColumn("bookings", "advisor_name", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("bookings", "mechanic_id", "INTEGER");
+ensureColumn("bookings", "mechanic_name", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("bookings", "repeat_cleared_by", "TEXT NOT NULL DEFAULT ''");
+ensureColumn("users", "team_number_id", "INTEGER");
 
 db.exec(`
   CREATE TABLE IF NOT EXISTS reminder_attempts (
@@ -278,6 +286,49 @@ db.exec(`
     FOREIGN KEY (customer_id) REFERENCES customers(id)
   );
 
+  CREATE TABLE IF NOT EXISTS workshop_staff (
+    id INTEGER PRIMARY KEY,
+    owner_id INTEGER NOT NULL,
+    role TEXT NOT NULL,
+    name TEXT NOT NULL,
+    active INTEGER NOT NULL DEFAULT 1,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS cre_leads (
+    id INTEGER PRIMARY KEY,
+    customer_id INTEGER NOT NULL,
+    team_number_id INTEGER NOT NULL,
+    cre_name TEXT NOT NULL,
+    cre_mobile TEXT NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    reason TEXT NOT NULL DEFAULT '',
+    assigned_by TEXT NOT NULL DEFAULT '',
+    result TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    result_at TEXT,
+    closed_at TEXT,
+    created_at TEXT NOT NULL
+  );
+
+  CREATE TABLE IF NOT EXISTS feedback (
+    id INTEGER PRIMARY KEY,
+    booking_id INTEGER NOT NULL UNIQUE,
+    customer_id INTEGER NOT NULL,
+    token TEXT NOT NULL UNIQUE,
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_try_at TEXT,
+    sent_at TEXT,
+    rating INTEGER,
+    comment TEXT NOT NULL DEFAULT '',
+    rated_at TEXT,
+    solved_at TEXT,
+    solved_by TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL
+  );
+
+  CREATE INDEX IF NOT EXISTS idx_leads_customer ON cre_leads(customer_id, id);
+  CREATE INDEX IF NOT EXISTS idx_feedback_customer ON feedback(customer_id);
   CREATE INDEX IF NOT EXISTS idx_messages_customer ON messages(customer_id, id);
   CREATE INDEX IF NOT EXISTS idx_messages_wa ON messages(wa_id);
   CREATE INDEX IF NOT EXISTS idx_bookings_customer ON bookings(customer_id, id);
@@ -286,6 +337,10 @@ db.exec(`
   CREATE INDEX IF NOT EXISTS idx_calls_customer ON call_logs(customer_id, id);
   CREATE INDEX IF NOT EXISTS idx_alerts_booking ON staff_alert_log(booking_id, kind, mobile);
 `);
+
+ensureColumn("call_logs", "callback_time", "TEXT");
+// Numbers can be used again after a delete, so bookings of a CRE who was removed must not point at the next one.
+db.exec("UPDATE bookings SET assigned_team_number_id = NULL WHERE assigned_team_number_id NOT IN (SELECT id FROM team_numbers)");
 
 const defaults = {
   dealership: "Akar Tata, Jaipur, Rajasthan",
@@ -305,6 +360,7 @@ const defaults = {
   pickupOffered: "0",
   workshopPhone: "",
   mapsUrl: "",
+  feedbackOn: "0",
 };
 
 const insertSetting = db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)");

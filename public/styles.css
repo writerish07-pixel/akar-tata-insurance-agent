@@ -194,6 +194,19 @@ tr.on > * { background: var(--picked); }
 .log li { padding: 10px 0; border-bottom: 1px solid var(--line); display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; font-size: 15px; }
 .fix li { padding: 12px 14px; background: var(--note); border-radius: 8px; margin-bottom: 8px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 8px 16px; }
 
+/* A CRE's own pages */
+.drawer { position: fixed; z-index: 40; inset: 0 0 0 auto; width: min(440px, 100%); overflow: auto; background: #fff; border-left: 1px solid var(--edge); box-shadow: -8px 0 28px rgb(20 25 43 / 0.16); padding: 18px 22px 30px; }
+.drawer.idle { display: none; }
+.drawer h3 { margin: 20px 0 6px; }
+.my-day { display: grid; grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); gap: 34px; margin-top: 26px; align-items: start; }
+.my-calls > li { display: grid; grid-template-columns: 1fr 1fr 120px; gap: 16px; align-items: center; padding: 13px 0; border-bottom: 1px solid var(--line); }
+.my-cars > li { display: grid; grid-template-columns: 78px 1fr auto; gap: 12px; align-items: center; padding: 11px 0; min-height: 66px; border-bottom: 1px solid var(--line); }
+.my-month { background: var(--quiet); border-radius: 10px; padding: 18px 20px; margin-top: 28px; }
+.my-month li { display: grid; grid-template-columns: 1fr auto; gap: 3px 12px; margin-top: 12px; }
+.meter { grid-column: 1 / -1; height: 8px; border-radius: 4px; background: #dce2ef; overflow: hidden; }
+.meter i { display: block; height: 100%; border-radius: 4px; background: var(--action); }
+#arrivals:focus { outline: none; }
+
 /* Settings */
 .tabs { display: flex; flex-wrap: wrap; gap: 4px; border-bottom: 1px solid var(--edge); margin-top: 18px; }
 .tabs a { min-height: 44px; display: flex; align-items: center; padding: 0 14px; font-weight: 600; color: var(--soft); text-decoration: none; border-bottom: 3px solid transparent; }
@@ -249,6 +262,7 @@ dialog .row { justify-content: flex-end; }
 }
 
 @media (max-width: 1080px) {
+  .my-day { grid-template-columns: minmax(0, 1fr); }
   .split { grid-template-columns: minmax(0, 1fr); }
   .split > .panel:empty, .split > .panel.idle { display: none; }
   .split > .panel { position: fixed; inset: 0; z-index: 40; max-height: none; border: 0; border-radius: 0; padding-bottom: 90px; }
@@ -269,6 +283,11 @@ dialog .row { justify-content: flex-end; }
   .app { display: block; min-height: 0; }
   .side { display: none; }
   .phone-top { display: flex; justify-content: space-between; align-items: center; background: var(--deep); color: #fff; padding: 10px 16px; }
+  .phone-top button { min-height: 44px; border: 0; background: none; color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; padding: 0 4px; margin: -11px 0; }
+  .drawer { padding-bottom: 96px; }
+  .my-calls > li { grid-template-columns: 1fr auto; gap: 2px 14px; }
+  .my-calls > li > .why { grid-column: 1; grid-row: 2; }
+  .my-calls > li > :last-child { grid-column: 2; grid-row: 1 / span 2; }
   .phone-bar { position: fixed; z-index: 45; inset: auto 0 0; display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; background: #fff; border-top: 1px solid var(--edge); padding-bottom: env(safe-area-inset-bottom); }
   .phone-bar a { position: relative; min-height: 60px; display: grid; place-content: center; font-size: 15px; font-weight: 600; color: var(--soft); text-decoration: none; border-top: 3px solid transparent; }
   .phone-bar a[aria-current="page"] { color: var(--deep); border-color: var(--orange); }
@@ -312,4 +331,12 @@ dialog .row { justify-content: flex-end; }
 
 @media (prefers-reduced-motion: no-preference) {
   .pri, .sec, .chip { transition: background 0.12s; }
+}
+
+@media print {
+  .side, .phone-top, .phone-bar, .notice, .no-print, #toast { display: none !important; }
+  .app { display: block; }
+  body, main { padding: 0; }
+  .scroll { overflow: visible; }
+  tr { break-inside: avoid; }
 }

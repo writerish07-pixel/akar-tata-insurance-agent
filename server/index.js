@@ -42,6 +42,7 @@ import {
   activeBookingFor,
   appNow,
   closeNoShow,
+  CRE_LEAD_TEMPLATE,
   indiaParts,
   createTeamNumber,
   deleteTeamNumber,
@@ -84,6 +85,10 @@ import {
 import { listBotspaceApprovedTemplates, parseDeliveryUpdates, parseInbound, sendWhatsApp, verifyWebhook, webhookAllowed, webhookProtected, whatsappStatus } from "./whatsapp.js";
 import { closeFinishedVisits, markLateArrival, staleAfterVisit, unmarkedBookingFor } from "./visits.js";
 import { workshopOwnerId } from "./workshop.js";
+import { createCreDesk, creRefusal, isCre, noteCreCall } from "./cre-desk.js";
+import { addWorkshopStaff, chosenStaff, listWorkshopStaff, removeWorkshopStaff, renameWorkshopStaff, saveChosenStaff } from "./workshop-staff.js";
+import { leadPage, saveLeadResult } from "./cre-leads.js";
+import { FEEDBACK_TEMPLATE, noteFeedbackFailure, ratePage, saveRating, sendDueFeedback } from "./feedback.js";
 
 const root = resolve(fileURLToPath(new URL("..", import.meta.url)));
 const publicDir = join(root, "public");
@@ -107,6 +112,8 @@ const APP_TEMPLATE_NAMES = [
   "service_booking_confirmed",
   "staff_booking_today",
   "staff_booking_showup",
+  CRE_LEAD_TEMPLATE.name,
+  FEEDBACK_TEMPLATE,
 ];
 
 const MIME = {
@@ -295,6 +302,8 @@ function publicBooking(booking) {
     callbackLastAt: booking.callback_last_at || "",
     assignedName: booking.assigned_name || "",
     assignedMobile: booking.assigned_mobile || "",
+    advisorName: booking.advisor_name || "",
+    mechanicName: booking.mechanic_name || "",
     assignedTeamNumberId: booking.assigned_team_number_id || null,
     transport: booking.transport || "drive",
     closed: !isActiveBooking(booking),
@@ -558,11 +567,11 @@ function reminderText(customer, token) {
   return `Hello ${firstName(customer.name)}, your ${vehicleLabel(customer)} is due for service on ${due}. Book a slot: ${url}. ${dealership}`;
 }
 
-function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status, templateName, error }) {
+function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status, templateName, error, sentBy }) {
   const result = db
     .prepare(
-      `INSERT INTO messages (customer_id, direction, body, booking_token, campaign_id, wa_id, status, created_at, template_name, error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO messages (customer_id, direction, body, booking_token, campaign_id, wa_id, status, created_at, template_name, error, sent_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       customerId,
@@ -574,7 +583,8 @@ function recordMessage({ customerId, direction, body, bookingToken, campaignId, 
       status,
       nowIso(),
       templateName || null,
-      error || null
+      error || null,
+      sentBy || null
     );
   return Number(result.lastInsertRowid);
 }
@@ -981,6 +991,7 @@ async function processFollowUps(now = reminderClock()) {
     await sendDueTwoHourReminders(now);
     const ownerId = dataOwnerId();
     if (!ownerId || !insideReminderHours(ownerId, now)) return;
+    await sendDueFeedback(ownerId, now, sendToCustomer);
     const today = todayIso();
     const interval = Number(getUserSettings(ownerId).serviceIntervalDays || 180);
     const customers = db
@@ -1167,7 +1178,7 @@ function seedWorkshop() {
 function removeSampleCustomers(ownerId) {
   const mine = "(SELECT id FROM customers WHERE owner_id = ? AND source = 'sample')";
   return transaction(() => {
-    for (const table of ["messages", "bookings", "booking_tokens", "staff_alert_log", "due_reminder_sends", "reminder_attempts", "call_logs", "thread_reads"]) {
+    for (const table of ["messages", "bookings", "booking_tokens", "staff_alert_log", "due_reminder_sends", "reminder_attempts", "call_logs", "thread_reads", "cre_leads", "feedback"]) {
       db.prepare(`DELETE FROM ${table} WHERE customer_id IN ${mine}`).run(ownerId);
     }
     return Number(db.prepare("DELETE FROM customers WHERE owner_id = ? AND source = 'sample'").run(ownerId).changes);
@@ -1204,6 +1215,7 @@ function adminOverview(ownerId) {
     settings: getUserSettings(ownerId),
     sampleCustomers: sampleCount(ownerId),
     webhookProtected: webhookProtected(),
+    workshopStaff: listWorkshopStaff(ownerId),
     storage: storageStatus(),
     connections: { insights: insightsStatus(), whatsapp: whatsappStatus() },
   };
@@ -1282,7 +1294,15 @@ function listUsers() {
   return db.prepare("SELECT * FROM users ORDER BY role DESC, user_id").all().map(publicUser);
 }
 
-const ACCOUNT_ROLES = new Set(["admin", "user"]);
+const ACCOUNT_ROLES = new Set(["admin", "user", "cre"]);
+
+// A CRE login shows the customers of one saved team number, so it cannot exist without one.
+function creForLogin(body, userId = 0) {
+  const team = db.prepare("SELECT * FROM team_numbers WHERE id = ? AND owner_id = ?").get(Number(body.teamNumberId) || 0, dataOwnerId());
+  if (!team) return { error: "Choose which CRE this login is for", status: 400 };
+  const taken = db.prepare("SELECT user_id FROM users WHERE team_number_id = ? AND id != ?").get(team.id, userId);
+  return taken ? { error: `${team.name} already has the login ${taken.user_id}`, status: 409 } : { id: team.id };
+}
 
 function parseAccountRole(value, fallback = "user") {
   if (value == null || value === "") return fallback;
@@ -1304,6 +1324,7 @@ function serveStatic(req, res, url) {
   if (path === "/login") path = "/login.html";
   if (path.startsWith("/book/")) path = "/book.html";
   if (path.startsWith("/staff/")) path = "/staff.html";
+  if (path.startsWith("/rate/")) path = "/rate.html";
   const file = resolve(publicDir, `.${path}`);
   if (!file.startsWith(publicDir) || !existsSync(file)) {
     send(res, 404, "Not found");
@@ -1570,6 +1591,24 @@ async function handleApi(req, res, url) {
     }
   }
 
+  const rateApi = pathname.match(/^\/api\/rate\/([a-f0-9]+)$/);
+  if (rateApi && (req.method === "GET" || req.method === "POST")) {
+    const result = req.method === "POST" ? saveRating(rateApi[1], parseJson(await readBody(req)), recordMessage) : {};
+    const page = ratePage(rateApi[1]);
+    if (result.error || !page) send(res, result.status || 404, { error: result.error || "This rating link is not valid" });
+    else send(res, 200, page);
+    return;
+  }
+
+  const staffLeadApi = pathname.match(/^\/api\/staff\/lead\/([a-f0-9]+)$/);
+  if (staffLeadApi && (req.method === "GET" || req.method === "POST")) {
+    const result = req.method === "POST" ? saveLeadResult(staffLeadApi[1], parseJson(await readBody(req))) : {};
+    const page = leadPage(staffLeadApi[1], { dueDateFor, bookingLink: (customer) => bookingUrl(customer, ensureToken(customer.id)) });
+    if (result.error || !page) send(res, result.status || 404, { error: result.error || "This staff link is not valid", page: page || undefined });
+    else send(res, 200, page);
+    return;
+  }
+
   const staffContactApi = pathname.match(/^\/api\/staff\/contact\/([a-f0-9]+)$/);
   if (staffContactApi && req.method === "GET") {
     const page = getStaffPage("contact", staffContactApi[1]);
@@ -1627,7 +1666,7 @@ async function handleApi(req, res, url) {
 
   if (staffArrivalApi && req.method === "POST") {
     const body = parseJson(await readBody(req));
-    const result = markStaffArrival(staffArrivalApi[1], body.arrival);
+    const result = markStaffArrival(staffArrivalApi[1], body.arrival, body);
     if (result.error) {
       send(res, result.status || 400, { error: result.error, page: result.page });
       return;
@@ -1667,6 +1706,20 @@ async function handleApi(req, res, url) {
   if (req.method === "GET" && pathname === "/api/me") {
     send(res, 200, { user: publicUser(user) });
     return;
+  }
+
+  if (isCre(user)) {
+    // Checked before every other route, so a new route is closed to CRE logins until it is listed.
+    const refused = creRefusal(user, req.method, pathname, dataOwnerId());
+    if (refused) {
+      send(res, refused.status, { error: refused.error });
+      return;
+    }
+    const page = creDesk.handle({ method: req.method, url, user, ownerId: dataOwnerId() });
+    if (page) {
+      send(res, 200, page);
+      return;
+    }
   }
 
   if (await handleDesk(req, res, url, user)) return;
@@ -1713,16 +1766,21 @@ async function handleApi(req, res, url) {
       return;
     }
     if (!role) {
-      send(res, 400, { error: "Role must be admin or CRM staff" });
+      send(res, 400, { error: "Role must be admin, CRM staff or CRE" });
       return;
     }
     if (findUserByLogin(userId)) {
       send(res, 409, { error: "That user id already exists" });
       return;
     }
+    const cre = role === "cre" ? creForLogin(body) : { id: null };
+    if (cre.error) {
+      send(res, cre.status, { error: cre.error });
+      return;
+    }
     db.prepare(
-      "INSERT INTO users (user_id, password_hash, role, active, created_at) VALUES (?, ?, ?, 1, ?)"
-    ).run(userId, hashPassword(password), role, nowIso());
+      "INSERT INTO users (user_id, password_hash, role, team_number_id, active, created_at) VALUES (?, ?, ?, ?, 1, ?)"
+    ).run(userId, hashPassword(password), role, cre.id, nowIso());
     const created = findUserByLogin(userId);
     send(res, 200, { user: publicUser(created) });
     return;
@@ -1750,14 +1808,21 @@ async function handleApi(req, res, url) {
     if (body.role != null && body.role !== "") {
       const nextRole = parseAccountRole(body.role, null);
       if (!nextRole) {
-        send(res, 400, { error: "Role must be admin or CRM staff" });
+        send(res, 400, { error: "Role must be admin, CRM staff or CRE" });
         return;
       }
       if (nextRole !== target.role && isLastActiveAdmin(target) && nextRole !== "admin") {
         send(res, 400, { error: "The last admin cannot be demoted" });
         return;
       }
-      db.prepare("UPDATE users SET role = ? WHERE id = ?").run(nextRole, target.id);
+      const cre = nextRole === "cre" ? creForLogin(body, target.id) : { id: null };
+      if (cre.error) {
+        send(res, cre.status, { error: cre.error });
+        return;
+      }
+      db.prepare("UPDATE users SET role = ?, team_number_id = ? WHERE id = ?").run(nextRole, cre.id, target.id);
+      // Chats are assigned to a CRE by name, not by login.
+      if (nextRole === "cre") db.prepare("UPDATE customers SET assigned_to = NULL WHERE assigned_to = ?").run(target.id);
     }
     if (body.active != null) {
       if (!body.active && isLastActiveAdmin(findUserById(target.id))) {
@@ -1833,6 +1898,22 @@ async function handleApi(req, res, url) {
       return;
     }
     send(res, 200, result);
+    return;
+  }
+
+  const workshopStaffApi = pathname.match(/^\/api\/workshop-staff(?:\/(\d+))?$/);
+  if (workshopStaffApi && (req.method === "GET" || req.method === "POST" || req.method === "PATCH" || req.method === "DELETE")) {
+    const id = workshopStaffApi[1];
+    if (req.method === "GET" && !id) {
+      if (requireStaff(user, res)) send(res, 200, { staff: listWorkshopStaff(dataOwnerId()) });
+      return;
+    }
+    if (!requireAdmin(user, res)) return;
+    let result = { error: "Not found", status: 404 };
+    if (req.method === "POST" && !id) result = addWorkshopStaff(dataOwnerId(), parseJson(await readBody(req)));
+    if (req.method === "PATCH" && id) result = renameWorkshopStaff(dataOwnerId(), id, parseJson(await readBody(req)));
+    if (req.method === "DELETE" && id) result = removeWorkshopStaff(dataOwnerId(), id);
+    send(res, result.error ? result.status : 200, result.error ? { error: result.error } : result);
     return;
   }
 
@@ -2004,7 +2085,7 @@ async function handleApi(req, res, url) {
   if (req.method === "PATCH" && pathname === "/api/settings") {
     if (!requireAdmin(user, res)) return;
     const body = parseJson(await readBody(req));
-    const problem = settingsProblem(body);
+    const problem = settingsProblem(body) || feedbackProblem(body);
     if (problem) {
       send(res, 400, { error: problem });
       return;
@@ -2091,6 +2172,8 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: "This booking is already confirmed" });
       return;
     }
+    // A CRE confirms because the customer said so on the call.
+    if (booking.contact_status !== "contacted") noteCreCall(user, customer.id, "talked");
     if (!again) db.prepare("UPDATE bookings SET status = 'confirmed', confirmed_at = ? WHERE id = ?").run(nowIso(), booking.id);
     clearCallbackIfDone(booking.id);
     const updated = db.prepare("SELECT * FROM bookings WHERE id = ?").get(booking.id);
@@ -2142,6 +2225,12 @@ async function handleApi(req, res, url) {
       send(res, 409, { error: "This booking is closed" });
       return;
     }
+    const staff = arrival === "arrived" ? chosenStaff(customer.owner_id, body) : { chosen: {} };
+    if (staff.error) {
+      send(res, 400, { error: staff.error });
+      return;
+    }
+    saveChosenStaff(booking.id, staff.chosen);
     if (!open) markLateArrival(booking, arrival);
     if (arrival === "not_arrived") {
       if (open) closeNoShow(booking);
@@ -2237,6 +2326,7 @@ async function handleApi(req, res, url) {
         status: message.status,
         templateName: message.template_name || "",
         error: message.error || "",
+        sentBy: message.sent_by || "",
         createdAt: message.created_at,
       })),
       window: whatsappStatus().live ? replyWindow(customer.id) : { open: true, until: "" },
@@ -2268,8 +2358,9 @@ async function handleApi(req, res, url) {
       });
       return;
     }
-    const result = await sendToCustomer(customer, { body: outbound, bookingUrl: booking || undefined }, { body: text, bookingToken: token });
-    if (result.ok && !customer.assigned_to) {
+    const result = await sendToCustomer(customer, { body: outbound, bookingUrl: booking || undefined }, { body: text, bookingToken: token, sentBy: user.user_id });
+    // Answering a chat nobody has makes it yours. A CRE's customer stays with the CRE, whoever replies.
+    if (result.ok && !isCre(user) && !customer.assigned_to && !customer.assigned_cre && !latestBookingFor(customer.id)?.assigned_team_number_id) {
       db.prepare("UPDATE customers SET assigned_to = ? WHERE id = ?").run(user.id, customer.id);
     }
     send(res, result.ok ? 200 : 502, {
@@ -2358,7 +2449,17 @@ const REQUIRED_SETTINGS = [
   "reminderFromHour",
   "reminderUntilHour",
 ];
-const OPTIONAL_SETTINGS = ["dayCapacity", "weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl"];
+const OPTIONAL_SETTINGS = ["dayCapacity", "weeklyOff", "closedDates", "dueSoonTemplate", "overdueTemplate", "pickupOffered", "workshopPhone", "mapsUrl", "feedbackOn"];
+
+// WhatsApp only delivers approved messages. Turning this on too early would fail for every customer.
+function feedbackProblem(body) {
+  if (body.feedbackOn == null || String(body.feedbackOn) === "0") return "";
+  if (String(body.feedbackOn) !== "1") return "Feedback must be on or off";
+  const { live, provider } = whatsappStatus();
+  if (!live || provider !== "botspace" || getUserSettings(dataOwnerId()).feedbackOn === "1") return "";
+  if (listStoredTemplates().some((row) => row.name === FEEDBACK_TEMPLATE)) return "";
+  return `The WhatsApp template ${FEEDBACK_TEMPLATE} is not approved yet. After Botspace shows it as approved, open Messages, press Check with Botspace, and turn this on again.`;
+}
 
 function settingsProblem(body) {
   for (const key of ["closedDates", "weeklyOff", "slotCapacity", "dayCapacity"]) {
@@ -2431,6 +2532,7 @@ function applyDeliveryUpdate(update) {
        WHERE id = (SELECT MAX(id) FROM bookings WHERE customer_id = ? AND created_at <= ?)`
     ).run(message.customer_id, message.created_at);
   }
+  if (message.template_name === FEEDBACK_TEMPLATE) noteFeedbackFailure(message.customer_id);
   const step =
     message.template_name &&
     db
@@ -2456,6 +2558,8 @@ const desk = createDesk({
   audienceSummary,
   adminOverview,
 });
+
+const creDesk = createCreDesk(desk);
 
 async function handleDesk(req, res, url, user) {
   const body = req.method === "GET" || !desk.matches(req.method, url.pathname) ? {} : parseJson(await readBody(req));
