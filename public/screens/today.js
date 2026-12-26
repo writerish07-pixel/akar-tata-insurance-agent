@@ -1,5 +1,5 @@
 import { $, actions, ago, api, busy, callState, date, debounce, due, html, mobile, nearDate, plate, plural, put, slot, stampDate, telLink, templateLabel, time, todayIso } from "../ui.js";
-import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, confirmSendAll, pickBox } from "./bulk.js";
+import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, confirmSendAll, keepPicks, pickBox } from "./bulk.js";
 import { confirmBooking, customerPanel, editDialog, markArrival, panelHint, problemDialog } from "./customer.js";
 
 const QUEUES = [
@@ -92,6 +92,7 @@ export function mount(root, { arg, user, onCounts }) {
       : state.q
         ? html`<p class="empty">Nobody matches “${state.q}”.</p>`
         : html`<p class="empty">Nothing waiting here.</p>`;
+    const restorePicks = keepPicks(root);
     put($("[data-bulk]", root), data.rows.length ? bulkDeleteBar(0) : "");
     put(
       list,
@@ -99,6 +100,7 @@ export function mount(root, { arg, user, onCounts }) {
         ${data.rows.length ? html`<ul class="work">${data.rows.map((row) => rowView(row, state.queue, panel.id))}</ul>` : empty}
         ${data.total > data.rows.length ? html`<p style="margin-top:14px"><button type="button" class="sec" data-do="more">Show more (${data.total - data.rows.length} left)</button></p>` : ""}`
     );
+    restorePicks();
   }
 
   const find = (button) => state.rows.find((row) => row.id === Number(button.dataset.id));

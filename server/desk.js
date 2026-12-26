@@ -1,5 +1,5 @@
 import { addDaysIso, diffDays, parseDate, toIso, todayIso } from "./csv.js";
-import { db, getUserSettings, nowIso, transaction } from "./db.js";
+import { db, forgetStop, getUserSettings, nowIso, rememberStop, transaction } from "./db.js";
 import { clockTime, dayClosed, openSlots, slotCounts, slotProblem, slotSettings } from "./slots.js";
 import { activeBookingFor, appNow, failedTeamAlerts } from "./staff-alerts.js";
 import { slotDateTime } from "./templates.js";
@@ -21,6 +21,8 @@ const CUSTOMER_TABLES = ["messages", "bookings", "booking_tokens", "staff_alert_
 
 function deleteCustomer(customerId) {
   transaction(() => {
+    const customer = db.prepare("SELECT owner_id, mobile, opted_out FROM customers WHERE id = ?").get(customerId);
+    if (customer?.opted_out) rememberStop(customer.owner_id, customer.mobile);
     for (const table of CUSTOMER_TABLES) {
       db.prepare(`DELETE FROM ${table} WHERE customer_id = ?`).run(customerId);
     }
@@ -682,6 +684,7 @@ export function createDesk(app) {
     }
     if (body.optedOut != null) {
       next.opted_out = body.optedOut ? 1 : 0;
+      if (!next.opted_out) forgetStop(customer.owner_id, next.mobile);
       next.snooze_until = null;
     }
     if (body.mobileBad != null) next.mobile_bad = body.mobileBad ? 1 : 0;

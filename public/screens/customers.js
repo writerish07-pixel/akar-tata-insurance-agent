@@ -1,5 +1,5 @@
 import { $, actions, api, busy, callState, capital, date, debounce, due, html, mobile, plate, plural, put, slot, toast } from "../ui.js";
-import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, pickBox, uploadSummary } from "./bulk.js";
+import { bindBulkPicks, bulkDeleteBar, confirmBulkDelete, keepPicks, pickBox, uploadSummary } from "./bulk.js";
 import { customerPanel, editDialog, panelHint } from "./customer.js";
 
 const STATUSES = [
@@ -71,6 +71,7 @@ export function mount(root, { arg, user }) {
     state.page = data.page;
     $("#customer-count", root).textContent = plural(data.counts.all, "customer");
     put($(".chips", root), STATUSES.map(([key, label]) => html`<button type="button" class="chip" data-do="status" data-status="${key}" aria-pressed="${String(state.status === key)}">${label} ${data.counts[key]}</button>`));
+    const restorePicks = keepPicks(root);
     put($("[data-bulk]", root), data.rows.length ? bulkDeleteBar(0) : "");
     put(
       list,
@@ -82,6 +83,7 @@ export function mount(root, { arg, user }) {
             ${data.pages > 1 ? html`<div class="row" style="margin-top:14px"><button type="button" class="sec" data-do="page" data-step="-1" ${data.page === 1 ? html`disabled` : ""}>Previous</button><span>Page ${data.page} of ${data.pages}</span><button type="button" class="sec" data-do="page" data-step="1" ${data.page === data.pages ? html`disabled` : ""}>Next</button></div>` : ""}`
         : html`<p class="empty">${data.counts.all ? "Nobody matches." : "There are no customers yet. Upload your list below, or add one by hand."}</p>`
     );
+    restorePicks();
   }
 
   const change = (values, focus) => {

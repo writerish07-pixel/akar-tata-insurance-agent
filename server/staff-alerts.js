@@ -347,11 +347,14 @@ export function processCallbacks(now = appNow()) {
   const restartIds = [];
   let reminded = 0;
   for (const booking of bookings) {
-    if (!isActiveBooking(booking) || callAndBookingConfirmed(booking)) {
+    const settled = !isActiveBooking(booking) || callAndBookingConfirmed(booking) || booking.arrival === "arrived" || booking.arrival === "not_arrived";
+    // The desk can confirm a booking the CRE could not reach. The customer has been told to come, so never cancel it.
+    const slotPassed = now.getTime() >= slotInstant(booking).getTime();
+    if (settled || (slotPassed && booking.status === "confirmed")) {
       db.prepare("UPDATE bookings SET callback_open = 0, callback_next_at = NULL WHERE id = ?").run(booking.id);
       continue;
     }
-    if (now.getTime() >= slotInstant(booking).getTime()) {
+    if (slotPassed) {
       db.prepare(
         `UPDATE bookings
          SET callback_open = 0, callback_next_at = NULL, status = 'cancelled', closed_at = ?, follow_up_reminder_at = NULL
