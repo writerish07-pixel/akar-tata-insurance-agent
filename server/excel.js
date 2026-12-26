@@ -83,7 +83,8 @@ function parseSheet(xml, shared) {
   const rows = [];
   for (const rowMatch of xml.matchAll(/<row\b[^>]*>([\s\S]*?)<\/row>/g)) {
     const row = [];
-    for (const cellMatch of rowMatch[1].matchAll(/<c\b([^>]*)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
+    // Non-greedy attrs: Excel writes empty cells as `<c r="F2" s="1"/>`.
+    for (const cellMatch of rowMatch[1].matchAll(/<c\b([^>]*?)(?:\/>|>([\s\S]*?)<\/c>)/g)) {
       const attrs = cellMatch[1];
       const body = cellMatch[2] || "";
       const ref = (attrs.match(/\br="([^"]+)"/) || [])[1] || "";
