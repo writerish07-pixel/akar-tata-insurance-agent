@@ -60,6 +60,7 @@ An admin adds these in **Users** with the role **CRE** and the CRE's saved team 
 
 - **My day:** who to call, in order, and who arrives today
 - **My customers**, **My bookings** and **My numbers**
+- **Chats:** read and reply to the WhatsApp chats of their own customers. CRM staff and admins can read and reply to every chat
 - Save a call, book, move, cancel or confirm, mark arrivals, write a note, send the booking link
 
-A CRE login cannot open the customer list, chats, reminders, dashboard, users or settings, and cannot edit or delete a customer.
+A CRE login cannot open the full customer list, other customers' chats, reminders, dashboard, users or settings, and cannot edit or delete a customer.

@@ -251,6 +251,7 @@ ensureColumn("bookings", "transport", "TEXT NOT NULL DEFAULT 'drive'");
 ensureColumn("bookings", "follow_up_attempts", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("bookings", "follow_up_last_at", "TEXT");
 ensureColumn("messages", "error", "TEXT");
+ensureColumn("messages", "sent_by", "TEXT");
 ensureColumn("users", "token_version", "INTEGER NOT NULL DEFAULT 0");
 ensureColumn("staff_alert_log", "attempts", "INTEGER NOT NULL DEFAULT 1");
 ensureColumn("campaigns", "failed_count", "INTEGER NOT NULL DEFAULT 0");

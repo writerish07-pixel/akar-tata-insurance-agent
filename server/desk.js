@@ -299,8 +299,9 @@ export function createDesk(app) {
     };
   }
 
-  function chats(ownerId, user, params) {
-    const items = scan(ownerId).filter((item) => item.chat.last_id);
+  // A CRE gets the same page with only their own customers in it, and nobody to assign to.
+  function chats(ownerId, user, params, isOwn = () => true) {
+    const items = scan(ownerId).filter((item) => item.chat.last_id && isOwn(item));
     const view = ["waiting", "mine", "all"].includes(params.get("view")) ? params.get("view") : "waiting";
     const query = String(params.get("q") || "").trim();
     const tests = {
@@ -336,8 +337,8 @@ export function createDesk(app) {
             booking: app.publicBooking(item.active),
           };
         }),
-      staff: staffNames(),
-      cres,
+      staff: isCre(user) ? [] : staffNames(),
+      cres: isCre(user) ? [] : cres,
       whatsapp: whatsappStatus(),
     };
   }
@@ -854,5 +855,5 @@ export function createDesk(app) {
     return problem || { body: { ok: true, ...customerRecord(find()) } };
   }
 
-  return { handle, matches, currentBooking, customerCanChange, insertBooking, chatDetails, scan, rowFor, matchesText, customerRecord, crePerformance };
+  return { handle, matches, currentBooking, customerCanChange, insertBooking, chatDetails, chats, scan, rowFor, matchesText, customerRecord, crePerformance };
 }

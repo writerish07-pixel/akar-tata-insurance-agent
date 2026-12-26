@@ -283,7 +283,7 @@ dialog .row { justify-content: flex-end; }
   .app { display: block; min-height: 0; }
   .side { display: none; }
   .phone-top { display: flex; justify-content: space-between; align-items: center; background: var(--deep); color: #fff; padding: 10px 16px; }
-  .phone-top button { min-height: 44px; border: 0; background: none; color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; padding: 0 4px; margin: -10px 0; }
+  .phone-top button { min-height: 44px; border: 0; background: none; color: #fff; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; padding: 0 4px; margin: -11px 0; }
   .drawer { padding-bottom: 96px; }
   .my-calls > li { grid-template-columns: 1fr auto; gap: 2px 14px; }
   .my-calls > li > .why { grid-column: 1; grid-row: 2; }

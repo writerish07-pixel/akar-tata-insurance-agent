@@ -37,7 +37,7 @@ const callRow = (row) => {
   return html`<li>
     <div><button type="button" class="name" data-do="open" data-id="${row.id}">${row.name}</button><br>${row.model} ${plate(row)}</div>
     <div class="why"><span class="strong ${urgent ? "urgent" : ""}">${why}</span><span class="small soft">${sub}</span></div>
-    ${row.mobile && !row.mobileBad ? html`<a class="pri" href="${telLink(row.mobile)}" data-do="call" data-id="${row.id}" aria-label="Call ${row.name}">Call</a>` : html`<button type="button" class="sec" data-do="open" data-id="${row.id}">Open</button>`}
+    ${row.task?.kind === "reply" ? html`<a class="pri" href="#chats/${row.id}" aria-label="Reply to ${row.name}">Reply</a>` : row.mobile && !row.mobileBad ? html`<a class="pri" href="${telLink(row.mobile)}" data-do="call" data-id="${row.id}" aria-label="Call ${row.name}">Call</a>` : html`<button type="button" class="sec" data-do="open" data-id="${row.id}">Open</button>`}
   </li>`;
 };
 

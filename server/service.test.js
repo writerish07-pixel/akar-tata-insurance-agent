@@ -334,8 +334,8 @@ test("a CRE login sees and changes only the customers given to it", async (t) =>
   }
   // Every other part of the desk is closed, also for their own customers.
   for (const [method, path] of [
-    ["GET", "/api/customers"], ["GET", `/api/customers/${mine}`], ["DELETE", `/api/customers/${mine}`], ["POST", "/api/customers"], ["POST", "/api/customers/bulk-delete"], ["GET", "/api/today"], ["GET", "/api/chats"],
-    ["GET", "/api/bookings"], ["GET", "/api/crm"], ["GET", "/api/threads"], ["GET", `/api/threads/${mine}`], ["POST", `/api/threads/${mine}/reply`], ["POST", `/api/threads/${mine}/assign`], ["GET", "/api/campaigns"], ["POST", "/api/campaigns"],
+    ["GET", "/api/customers"], ["GET", `/api/customers/${mine}`], ["DELETE", `/api/customers/${mine}`], ["POST", "/api/customers"], ["POST", "/api/customers/bulk-delete"], ["GET", "/api/today"],
+    ["GET", "/api/bookings"], ["GET", "/api/crm"], ["GET", "/api/threads"], ["POST", `/api/threads/${mine}/assign`], ["GET", "/api/campaigns"], ["POST", "/api/campaigns"],
     ["GET", "/api/reminders/all"], ["POST", "/api/reminders/all"], ["GET", "/api/reports"], ["GET", "/api/cre-stats"], ["GET", "/api/scorecard"], ["GET", "/api/users"], ["GET", "/api/team-numbers"], ["PATCH", "/api/settings"], ["POST", "/api/import/csv"],
     ["POST", "/api/workshop-staff"], ["POST", "/api/insights/sync"], ["GET", `/api/customers/${mine}/preview`], ["POST", "/api/dev/inbound"], ["GET", "/api/my/anything"],
   ]) assert.equal((await as(method, path, method === "GET" ? undefined : {})).status, 403, `${method} ${path}`);
@@ -374,6 +374,42 @@ test("a CRE login sees and changes only the customers given to it", async (t) =>
   const next = await app.cre("Neha", "9000000103");
   await app.call("PATCH", `/api/users/${created.id}`, { role: "cre", teamNumberId: next });
   assert.equal((await as("GET", "/api/my/customers")).data.total, 0);
+});
+
+test("CRM staff answer every chat, a CRE only those of their own customers", async (t) => {
+  const app = await desk(t, { live: true });
+  const [mine, booked, other] = await app.customers("Mine", "Booked", "Other");
+  const asha = await app.cre("Asha", "9000000101");
+  await app.call("POST", "/api/users", { userId: "asha", password: "local-test-pass", role: "cre", teamNumberId: asha });
+  await app.call("POST", "/api/users", { userId: "sunil", password: "local-test-pass" });
+  const login = async (userId) => (await app.call("POST", "/api/login", { userId, password: "local-test-pass" })).data.token;
+  const cre = await login("asha");
+  const crm = await login("sunil");
+  for (const id of [mine, booked, other]) app.sql("INSERT INTO messages (customer_id, direction, body, status, created_at) VALUES (?, 'in', 'Hello', 'received', ?)", id, new Date().toISOString());
+  await app.call("POST", `/api/threads/${mine}/assign`, { creId: asha });
+  const booking = await app.book(booked, addDaysIso(today, 3));
+  app.sql("UPDATE bookings SET assigned_team_number_id = ?, assigned_name = 'Asha' WHERE id = ?", asha, booking);
+  const list = async (auth, query = "view=all") => (await app.call("GET", `/api/chats?${query}`, null, auth)).data;
+
+  assert.equal((await list(crm)).chats.length, 3);
+  const own = await list(cre);
+  assert.deepEqual(own.chats.map((row) => row.id).sort(), [mine, booked].sort());
+  assert.deepEqual([own.counts.all, own.staff, own.cres], [2, [], []]);
+  assert.equal((await list(cre, "q=Other")).chats.length, 0, "search does not reach other customers");
+  assert.equal((await app.call("GET", "/api/counts", null, cre)).data.counts.reply, 2);
+
+  for (const [method, path] of [["GET", ""], ["POST", "/reply"], ["POST", "/done"]]) {
+    assert.equal((await app.call(method, `/api/threads/${other}${path}`, method === "POST" ? { text: "x" } : null, cre)).status, 404, path);
+  }
+  assert.equal((await app.call("POST", `/api/threads/${mine}/assign`, {}, cre)).status, 403);
+  app.provider.sent.length = 0;
+  for (const id of [mine, booked]) assert.equal((await app.call("POST", `/api/threads/${id}/reply`, { text: "On our way" }, cre)).status, 200);
+  assert.deepEqual(app.provider.sent.map((row) => row.phone), ["+919829000001", "+919829000002"]);
+  for (const id of [mine, booked, other]) assert.equal((await app.call("POST", `/api/threads/${id}/reply`, { text: "From the desk" }, crm)).status, 200);
+  const { messages } = (await app.call("GET", `/api/threads/${booked}`, null, cre)).data;
+  assert.deepEqual(messages.map((row) => row.sentBy), ["", "asha", "sunil"], "everyone sees who answered");
+  const sunil = app.sql("SELECT id FROM users WHERE user_id = 'sunil'")[0].id;
+  assert.deepEqual(app.sql("SELECT assigned_to AS a FROM customers ORDER BY id").map((row) => row.a), [null, null, sunil], "a reply never takes a customer away from the CRE");
 });
 
 test("a car back within 30 days counts for those who worked on it before, and the month's scorecard shows it", async (t) => {

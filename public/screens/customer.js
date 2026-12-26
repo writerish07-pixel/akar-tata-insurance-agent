@@ -261,6 +261,7 @@ function minePanelView({ customer, history, note, noteBy, noteAt, lead, rating, 
     ${lead ? html`<p class="memo" style="white-space:normal"><strong>Given to you${lead.by ? ` by ${lead.by}` : ""}, ${stampDate(lead.at, { short: true })}, ${stampTime(lead.at)}</strong>${messages.length ? html`<br>The customer wrote:${said}` : ""}</p>` : messages.length ? html`<p class="memo" style="white-space:normal"><strong>Last messages from the customer</strong>${said}</p>` : ""}
     ${rating?.unhappy ? html`<p class="memo" style="margin-top:8px"><strong class="urgent">Rated the last visit ${rating.rating} of 5</strong>${rating.comment ? html` ${rating.comment}` : ""}</p>` : ""}
     ${canCall ? html`<a class="pri wide" style="margin-top:12px;min-height:52px" href="${telLink(customer.mobile)}">Call ${mobile(customer.mobile)}</a>` : html`<p class="urgent strong" style="margin-top:12px">${customer.mobileBad ? "This number is marked as wrong. Tell the desk if you have the right one." : "No number is saved. Ask the desk."}</p>`}
+    <a class="sec wide" style="margin-top:8px" href="#chats/${customer.id}">Open WhatsApp chat</a>
     ${customer.optedOut ? html`<p class="small urgent" style="margin-top:8px">Asked for no WhatsApp messages. You can still call.</p>` : ""}
     ${recent ? html`<p class="memo" style="margin-top:12px"><strong class="urgent">${recentText(recent)}.</strong> Ask if it is the same problem.</p>` : ""}
     ${bookingBox(customer, { mine: true })}
@@ -305,7 +306,10 @@ export function customerPanel(root, { admin, chat = false, mine = false, onChang
         if (mine || matchMedia("(max-width: 1080px)").matches) $("h2", root).focus();
       } else root.scrollTop = top;
     } catch (error) {
-      if (id === wanted) toast(error.message, true);
+      if (id !== wanted) return;
+      toast(error.message, true);
+      // Given to someone else, or deleted, while it was open.
+      if (error.status === 404) close();
     }
   }
 

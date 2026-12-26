@@ -16,6 +16,7 @@ import * as users from "./screens/users.js";
 const CRE_SCREENS = {
   day: [my.day, "My day"],
   mine: [my.customers, "My customers", "Customers"],
+  chats: [chats, "Chats"],
   booked: [my.bookings, "My bookings", "Bookings"],
   numbers: [my.numbers, "My numbers", "Numbers"],
 };

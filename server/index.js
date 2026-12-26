@@ -567,11 +567,11 @@ function reminderText(customer, token) {
   return `Hello ${firstName(customer.name)}, your ${vehicleLabel(customer)} is due for service on ${due}. Book a slot: ${url}. ${dealership}`;
 }
 
-function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status, templateName, error }) {
+function recordMessage({ customerId, direction, body, bookingToken, campaignId, waId, status, templateName, error, sentBy }) {
   const result = db
     .prepare(
-      `INSERT INTO messages (customer_id, direction, body, booking_token, campaign_id, wa_id, status, created_at, template_name, error)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      `INSERT INTO messages (customer_id, direction, body, booking_token, campaign_id, wa_id, status, created_at, template_name, error, sent_by)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
     )
     .run(
       customerId,
@@ -583,7 +583,8 @@ function recordMessage({ customerId, direction, body, bookingToken, campaignId, 
       status,
       nowIso(),
       templateName || null,
-      error || null
+      error || null,
+      sentBy || null
     );
   return Number(result.lastInsertRowid);
 }
@@ -2325,6 +2326,7 @@ async function handleApi(req, res, url) {
         status: message.status,
         templateName: message.template_name || "",
         error: message.error || "",
+        sentBy: message.sent_by || "",
         createdAt: message.created_at,
       })),
       window: whatsappStatus().live ? replyWindow(customer.id) : { open: true, until: "" },
@@ -2356,8 +2358,9 @@ async function handleApi(req, res, url) {
       });
       return;
     }
-    const result = await sendToCustomer(customer, { body: outbound, bookingUrl: booking || undefined }, { body: text, bookingToken: token });
-    if (result.ok && !customer.assigned_to && !customer.assigned_cre) {
+    const result = await sendToCustomer(customer, { body: outbound, bookingUrl: booking || undefined }, { body: text, bookingToken: token, sentBy: user.user_id });
+    // Answering a chat nobody has makes it yours. A CRE's customer stays with the CRE, whoever replies.
+    if (result.ok && !isCre(user) && !customer.assigned_to && !customer.assigned_cre && !latestBookingFor(customer.id)?.assigned_team_number_id) {
       db.prepare("UPDATE customers SET assigned_to = ? WHERE id = ?").run(user.id, customer.id);
     }
     send(res, result.ok ? 200 : 502, {

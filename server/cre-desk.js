@@ -9,11 +9,13 @@ import { whatsappStatus } from "./whatsapp.js";
 
 // Everything a CRE login may ask the server for. Anything not on these two lists is refused.
 const SHARED = [
-  ["GET", /^\/api\/(counts|slots|workshop-staff)$/],
+  ["GET", /^\/api\/(counts|slots|workshop-staff|chats)$/],
   ["GET", /^\/api\/my\/(day|customers|bookings|numbers)$/],
 ];
 const OWN = [
   ["GET", /^\/api\/my\/customers\/(\d+)$/],
+  ["GET", /^\/api\/threads\/(\d+)$/],
+  ["POST", /^\/api\/threads\/(\d+)\/(?:reply|done)$/],
   ["PATCH", /^\/api\/customers\/(\d+)$/],
   ["POST", /^\/api\/customers\/(\d+)\/(?:call|book|cancel-booking|confirm-booking|arrival|remind)$/],
 ];
@@ -162,8 +164,9 @@ export function createCreDesk(desk) {
     const team = teamOf(user);
     if (pathname === "/api/counts") {
       const items = mine(ownerId, team.id);
-      return { counts: countsOf(calls(items, team.id), arrivals(items)), whatsapp: { live: whatsappStatus().live }, dealership: getUserSettings(ownerId).dealership };
+      return { counts: { ...countsOf(calls(items, team.id), arrivals(items)), reply: items.filter((item) => item.waiting).length }, whatsapp: { live: whatsappStatus().live }, dealership: getUserSettings(ownerId).dealership };
     }
+    if (pathname === "/api/chats") return desk.chats(ownerId, user, searchParams, (item) => isMine(team.id, item.customer, item.last));
     if (pathname === "/api/my/day") return day(ownerId, team);
     if (pathname === "/api/my/numbers") return numbers(ownerId, team.id, [7, 30, 90].includes(Number(searchParams.get("days"))) ? Number(searchParams.get("days")) : 30);
     if (pathname === "/api/my/customers") {
